@@ -1,0 +1,770 @@
+# Simple Configuration
+
+`agordisto` is a small, synchronous configuration library for Node. The name is
+Esperanto for "the one who handles configuration", which is a fair description
+of the job and a lot more fun to type than `config`.
+
+It exists to replace `convict` and `dotenv` in my own projects, but perhaps
+others may be enamoured with its opintionated thoughts on configuration/
+
+Largely, I created this because `convict` is CommonJS, there is no way to get a
+dynamic value, and it has too much boilerplate that I would rather wrap. Also,
+I found myself constantly wondering where values were coming from.
+
+`agordisto` fixes these things;
+  - defining a schema does no I/O at all.
+  - one call to `load()` resolves every layer in a stated order. Derived values
+    are functions that cascade. Types are one line to register. Sensitive fields
+    are redacted when they are shown, serialized or reported, and still come
+    back as real values from `get()`.
+
+The package is native ESM, plain JavaScript with no build step, and requires
+Node `24.0.0` or newer, since it uses functionality that does not exist in Node
+in prior versions (as far as I know or care).
+
+> ℹ️ **Dependencies**
+> The package has exactly two runtime dependencies: `json5` and `yaml`. Both are
+> pure JavaScript with no transitive dependencies of their own. Everything else
+> comes from `node:*`.
+
+
+## Installation
+
+Install `agordisto` via `npm`, `pnpm`, and so on, in the usual way.
+
+```sh
+npm install @odatnurd/agordisto
+```
+
+Node `24.0.0` or newer is required. You can optionally tell Node to ignore such
+warnings, though things are not likely to work if you do so; YMMV.
+
+
+## Usage
+
+The following is a complete, if small, application configuration. It reads an
+optional `app.json`, the `.env` file next to it, the real process environment
+and the command line, in that precedence order.
+
+```js
+import { resolve } from 'node:path';
+
+import { defineConfig, getOsConfigDir } from '@odatnurd/agordisto';
+
+export const config = defineConfig({
+  baseDir: {
+    doc: 'Root directory of the install',
+    type: 'string',
+    default: ({ context }) => context.baseDir,
+  },
+
+  configDir: {
+    doc: 'OS-specific configuration folder',
+    type: 'string',
+    env: 'APP_CONFIG_DIR',
+    arg: 'config-dir',
+    default: () => getOsConfigDir('my-app'),
+  },
+
+  storageFile: {
+    doc: 'Full path to the persistent storage file',
+    type: 'string',
+    default: ({ get }) => resolve(get('configDir'), 'storage.json'),
+  },
+
+  port: {
+    doc: 'Port the web server listens on',
+    type: 'port',
+    env: 'PORT',
+    arg: 'port',
+    short: 'p',
+    default: 3000,
+  },
+
+  logging: {
+    level: {
+      doc: 'Server logging level',
+      type: 'enum',
+      values: ['error', 'warn', 'info', 'debug'],
+      env: 'LOG_LEVEL',
+      arg: 'log-level',
+      default: 'info',
+    },
+  },
+
+  apiKey: {
+    doc: 'API key for the upstream service',
+    type: 'string',
+    env: 'API_KEY',
+    sensitive: true,
+    nullable: true,
+    default: null,
+  },
+});
+
+config.load({
+  context: { baseDir: import.meta.dirname },
+  files: ['app.json'],
+});
+
+console.log(config.get('storageFile'));
+console.log(config.get('logging'));   // { level: 'info' }
+console.log(config.dump());           // apiKey is [REDACTED] when API_KEY is set
+```
+
+`load()` is synchronous, so startup code does not need `async` ceremony just to
+read a configuration. It returns the config, so `defineConfig(...).load(...)` is
+a one-liner when that is all that is needed.
+
+If a value or a file is wrong, `load()` throws one `ConfigValidationError` that
+contains every such problem, rather than stopping at the first one:
+
+```text
+Configuration validation failed (2 errors):
+  - port [env:PORT]: expected a port number between 1 and 65535, received "99999"
+  - logging.level [env:LOG_LEVEL]: expected one of: "error", "warn", "info", "debug", received "verbose"
+```
+
+A file that cannot be read, a required file that is missing, a command line that
+cannot be parsed, a circular default and a default that throws stop the load at
+once and are not part of that report; see [Errors](#errors).
+
+
+## How Configuration is Resolved
+
+Every field is resolved from the highest layer that supplies a value. The order,
+from lowest to highest, is:
+
+1. **Static schema defaults** — a literal `default`.
+2. **Dynamic schema defaults** — a `default` function, evaluated only when no
+   higher layer supplied a value.
+3. **Configuration files** — parsed in the order given to `files`; a later file
+   replaces an earlier one key by key.
+4. **`.env` files** — parsed in the order given to `envFiles`; a later file
+   replaces an earlier one.
+5. **The process environment** — a real shell export or a Docker `-e` value
+   beats a `.env` file, always.
+6. **Command line arguments** — parsed from `argv`.
+7. **Programmatic overrides** — `set()` calls made after `load()`.
+
+Every resolved leaf records where it came from, and `source()` reports it:
+
+```js
+config.source('port');          // 'env:PORT'
+config.source('storageFile');   // 'dynamic'
+config.source('name');          // 'file:app.json5'
+config.source('logging.level'); // 'default'
+config.source('verbose');       // 'cli:--verbose'
+```
+
+> ℹ️ **Info**
+> The `.env` file is loaded automatically by `load()` unless `envFiles` is
+> `false`. The values are also written into the process environment by default,
+> so a third-party SDK sees the same variables.
+
+> A key that was already in the environment before the call is never overwritten;
+> see [Environment Variables and .env](#environment-variables-and-env).
+
+
+## Schemas
+
+A schema is a nested plain object. A node with a `type` is a field; any other
+object is a group of fields. Dot-separated paths such as `'logging.level'` name
+a field inside a group.
+
+```js
+const config = defineConfig({
+  logging: {
+    level: { type: 'string', default: 'info' },
+    console: { type: 'boolean', default: true },
+  },
+});
+```
+
+The schema is validated at definition time; things like unknown types, unknown
+properties (like a misspelled `defualt`), invalid field names, etc, fail
+immediately.
+
+
+### Field properties
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `type` | string | Required. A built-in or registered type name. |
+| `doc` | string | Human readable description for help output and `describe()`. |
+| `default` | any or function | A literal fallback, or a function that receives `{ context, get }`. |
+| `required` | boolean | Whether a value must be present. See below. |
+| `nullable` | boolean | Allows `null` as a value. An empty environment value becomes `null`. |
+| `env` | string | Environment variable name for this field. |
+| `arg` | string | Long command line option, without the leading dashes. |
+| `short` | string | One-character command line alias. Requires `arg`. |
+| `sensitive` | boolean | Redacts the value on every output surface. |
+| `min` / `max` | number | Numeric bounds, or length bounds for strings and arrays. |
+| `values` | array | Allowed values for an `enum`. Strings and numbers only. |
+| `items` | string | Element type for an `array`. Defaults to `'string'`. |
+| `separator` | string | Separator for a non-JSON array in an environment variable. Defaults to `','`. |
+| `protocols` | array | Allowed protocols for a `url`, each in the form `'https:'`. |
+| `allowZero` | boolean | Allows port `0`, for an OS-assigned ephemeral port. |
+| `validate` | function | Custom check. Returns `true`, or a message, or throws. |
+
+The `env`, `arg` and `short` wiring must be unique across the whole schema or a
+collion error will be reported.
+
+
+### Dynamic defaults
+
+When `default` is a function it runs only if no other layer supplied a value. It
+receives two things:
+
+- `context` is the object passed to `load({ context })`. This is where runtime
+  facts such as the install folder or the application version belong.
+- `get(path)` resolves another field and returns its final, typed value, after
+  that field's own file, environment and command line overrides have been
+  applied.
+
+That is what makes the derived paths cascade:
+
+```js
+defineConfig({
+  configDir: {
+    type: 'string',
+    env: 'APP_CONFIG_DIR',
+    arg: 'config-dir',
+    default: () => getOsConfigDir('my-app'),
+  },
+  storageFile: {
+    type: 'string',
+    default: ({ get }) => resolve(get('configDir'), 'storage.json'),
+  },
+});
+```
+
+If someone passes `--config-dir /srv/app`, `storageFile` becomes
+`/srv/app/storage.json` without any extra code. A `set('configDir', ...)` after
+the load recomputes every default that depends on it, and an invalid cascade is
+rolled back so the config keeps the value it had.
+
+A dynamic default that returns `undefined` counts as "no value". If the field
+is implicitly required, that is reported as a missing value rather than
+quietly producing `undefined`. A cycle is reported with the exact chain:
+
+```text
+circular dynamic default: baseDir -> configDir -> baseDir
+```
+
+`get()` only works on a field. Reading a group, or a name that is not in the
+schema, is a programming error and says so.
+
+
+### Required and nullable
+
+A field is required when it is not `nullable` and either `required` is `true` or
+it has no static `default`. A required field with no value fails validation. An
+explicit `required: false` allows the value to be absent: `get()` returns
+`undefined` and `dump()` omits the key.
+
+A dynamic `default` is not a value until it runs. If the function returns
+`undefined`, the field is missing, so it counts as required unless it is
+nullable or sets `required: false`. `describe()` reports the same rule.
+
+A nullable field is never required and needs no layer to supply a value: it
+resolves to `null`, even when it is also marked `required`. `null` is a value,
+and `nullable` is the permission to use it. This is deliberate: an empty
+environment variable is a common way for a shell to unset something, and turning
+it into `null` says that clearly. `describe()` reports `required: false` for
+such a field.
+
+```js
+const config = defineConfig({
+  logFile: { type: 'string', env: 'LOG_FILE', nullable: true },
+});
+```
+
+An empty `LOG_FILE` gives `null`; an absent `LOG_FILE` with no default also
+gives `null`, because the field is nullable.
+
+
+## Types
+
+The library ships the following types. They are registered before any config is
+created, so a schema can use them directly.
+
+| Type | Runtime value | Notes |
+| --- | --- | --- |
+| `string` | `string` | `min` / `max` check the length in characters. |
+| `boolean` | `boolean` | From a string, `true`/`1`/`yes`/`on`/`enabled` and `false`/`0`/`no`/`off`/`disabled` (any case). |
+| `number` | `number` | Must be finite. `min` / `max` check the value. |
+| `integer` | `number` | A whole number. `"3.5"` fails rather than being truncated. |
+| `port` | `number` | An integer from 1 to 65535, or 0 through 65535 with `allowZero`. |
+| `url` | `URL` | A native `URL` instance. Strings are parsed from any layer. |
+| `enum` | `string` or `number` | A value from `values`. A numeric value can arrive as a string. |
+| `array` | `Array` | `items` names the element type; `min`/`max` check the length. |
+| `*` | anything | Accepts any value that is not `undefined`. |
+
+### Coercion
+
+Values from the environment and the command line arrive as strings, so they are
+coerced according to the type. Values from a configuration file, a static
+default or `set()` are type-checked strictly: a JSON file that puts `"3000"` in
+an `integer` field fails, and so does a `true` written as a string.
+
+The exceptions are the types where a string has one obvious meaning: `url`
+parses a string from any layer, and `enum` accepts the string form of a number
+from the environment or the command line.
+
+An array in an environment variable can be:
+
+```sh
+TAGS=a,b,c        # split on the separator, trimmed
+TAGS=a,b,         # the trailing empty item is dropped
+TAGS=             # an empty array
+TAGS=[1,2,3]      # JSON5, with the item type applied to each element
+```
+
+On the command line the same field is built from repetition:
+
+```sh
+--tag a --tag b   # ['a', 'b']
+```
+
+Each element is checked against `items`. A bad element names its position: `at
+index 1: expected an integer`. An item type is applied without field options, so
+`items: 'enum'` is rejected; an enum needs its own `values`. Use a custom item
+type for anything richer.
+
+### Custom types
+
+`registerType()` adds a type to the global registry, and the `types` option of
+`defineConfig()` adds or replaces one for a single config instance. Register
+before defining a schema that uses the type.
+
+```js
+import { registerType } from '@odatnurd/agordisto';
+
+registerType('semverRange', {
+  coerce(value, { fromString }) {
+    return fromString === true ? value.trim() : value;
+  },
+  validate(value) {
+    if (typeof value !== 'string' || semver.validRange(value) === null) {
+      return 'expected a valid semver range';
+    }
+    return true;
+  },
+});
+```
+
+- `coerce(value, context)` turns the incoming value into the runtime form. The
+  context has `fromString`, `field` and `types` (the registry, so an array type
+  can find its element type). Returning the value unchanged is fine.
+- `validate(value, context)` returns `true`, or a message that says what rule
+  was broken. It may also throw; the thrown message is used.
+- Either function may be left out of the definition. A type with neither is
+  pointless but legal.
+- Built-in names cannot be replaced globally. Replacing them on one instance
+  is allowed.
+
+A custom validator message is never trusted with a sensitive value: for a
+`sensitive: true` field the error says only `invalid value (value redacted)`.
+
+
+## Configuration Files
+
+Configuration files are named in `load({ files })`. A filename is resolved
+against `cwd` (the process working directory by default), and a missing file is
+skipped silently unless it is wrapped:
+
+```js
+config.load({
+  files: [
+    'app.json5',
+    { path: 'local.json5', required: true },
+  ],
+});
+```
+
+A missing required file throws an error that names the file. A file with an
+unknown extension is a `parse` error for that file, collected with the other
+problems in one `ConfigValidationError`, because there is no way to guess how to
+read it.
+
+The built-in formats are:
+
+| Extension | Parser |
+| --- | --- |
+| `.json` | `JSON5.parse` |
+| `.json5` | `JSON5.parse` |
+| `.yaml` | `yaml` |
+| `.yml` | `yaml` |
+
+`.json` uses the JSON5 parser on purpose, so comments and trailing commas work
+in either extension.
+
+A non-empty file must contain an object at the top level; an empty file, or one
+that parses to `null`, is skipped. Nested objects map to groups, and a dotted
+key such as `'logging.level'` names a field directly. A value that is an object
+assigned to a field of type `*` stays whole instead of being walked as
+configuration keys.
+
+An unknown key is an error by default, because a typo such as `loging.level`
+should not silently fall back to a default:
+
+```js
+config.load({
+  files: ['app.json5'],
+  strict: 'error',          // 'error' (default), 'warn' or 'ignore'
+  onWarn: console.warn,     // used when strict is 'warn'
+});
+```
+
+
+### Custom file parsers
+
+`registerParser(extension, parse)` adds a format to the global registry, and the
+`parsers` option of `defineConfig()` adds or replaces one for a single instance.
+The extension is normalized, so `'toml'` and `'.TOML'` name the same parser.
+
+The parser receives the file contents and must return an object. `smol-toml` is
+not a dependency of this package; install it if you want TOML.
+
+```js
+import { registerParser } from '@odatnurd/agordisto';
+import { parse } from 'smol-toml';
+
+registerParser('toml', text => parse(text));
+```
+
+
+## Environment Variables and .env
+
+A field with an `env` name reads that variable from the effective environment.
+The `.env` file is loaded automatically by `load()` unless `envFiles` is
+`false`, and its values sit underneath the real environment:
+
+```js
+config.load({
+  envFiles: ['.env', '.env.local'],  // later files win
+  populateProcessEnv: true,          // the default
+  cwd: process.cwd(),
+});
+```
+
+`loadEnv()` can also be called directly, early in startup, for code that needs
+the variables before the config is built, or for a third-party SDK that reads
+the environment itself:
+
+```js
+import { loadEnv } from '@odatnurd/agordisto';
+
+loadEnv('.env');
+```
+
+It returns `{ loadedFiles, parsed }`, and updates the target environment (the
+real `process.env` by default).
+
+An environment key that holds `undefined` counts as not set. The field falls
+through to the file or the default, the same way as when the key is missing.
+
+```js
+config.load({ env: { PORT: undefined } });   // PORT is not a value
+```
+
+The important rule is that a value that was already in the environment is not
+overwritten. A shell export or a Docker `-e` value always wins over a file.
+
+```sh
+API_KEY=from-shell node app.js   # API_KEY is from-shell, whatever .env says
+```
+
+If you really do want the file to win, say so:
+
+```js
+loadEnv('.env', { override: true });
+```
+
+A missing `.env` is not an error by default; pass `required: true` when the file
+is genuinely required:
+
+```js
+loadEnv('.env.production', { required: true });
+```
+
+Multi-file loading is merged before it is applied, and later files win:
+
+```js
+loadEnv(['.env', '.env.dev']);
+```
+
+Calling `loadEnv('.env')` and then `loadEnv('.env.dev')` also works: a value
+that an earlier call loaded can be replaced by a later call. Only values that
+were in the environment before the first call, or that the application changed
+afterwards, stay protected.
+
+This avoids the classic `dotenv` surprise where the first file blocks the second
+one.
+
+Other options: `cwd` (the base for relative filenames) and `env` (the target
+object; it defaults to `process.env`).
+
+## Command Line Arguments
+
+A field with an `arg` name becomes a command line option. `short` adds a
+single-character alias.
+
+```js
+defineConfig({
+  port: { type: 'port', arg: 'port', short: 'p', default: 3000 },
+  log: { type: 'boolean', arg: 'log', default: true },
+  tags: { type: 'array', items: 'string', arg: 'tag', default: [] },
+});
+```
+
+```sh
+node app.js --port 8080
+node app.js --port=8080
+node app.js -p 8080
+node app.js --no-log            # false
+node app.js --tag a --tag b     # ['a', 'b']
+```
+
+Arguments are parsed with `util.parseArgs()`, with `strict: false` and
+positionals allowed. Unknown flags and positional arguments belong to the host
+application, so the config loader leaves them alone. Only fields with an `arg`
+are ever read from the command line.
+
+A string option that is given without a value (`--port` at the end of the
+command line) is reported as a missing value rather than being sent to the type
+system as the boolean `true`.
+
+
+## Secrets and Redaction
+
+A field with `sensitive: true` still returns its real value from `get()`. It is
+redacted everywhere else:
+
+| Surface | Result |
+| --- | --- |
+| `dump()` | `'[REDACTED]'` (or the configured text) |
+| `toJSON()` | The redacted object |
+| `JSON.stringify(config)` | The redacted object |
+| `toString()` | Pretty printed redacted JSON |
+| `console.log(config)` / the inspector | The redacted object |
+| `ConfigValidationError` | `invalid value (value redacted)` |
+
+An empty sensitive value (`null` or `''`) stays empty: there is nothing secret
+in it, and showing that it is unset is useful. A custom validator cannot leak a
+sensitive value, because its message is replaced with the generic one. The
+library also never includes the raw value of a sensitive field in an error
+report.
+
+`dump()` takes two options for diagnostics and generated help:
+
+```js
+config.dump();                              // { port: 3000, apiKey: '[REDACTED]' }
+config.dump({ includeSource: true });       // { port: { value: 3000, source: 'default' }, ... }
+config.dump({ includeDocs: true });         // { port: { value: 3000, doc: 'the port' }, ... }
+config.dump({ includeSource: true, includeDocs: true });
+```
+
+A field with no value is left out of the result, with or without an annotation.
+
+URLs are serialized to their string form in a dump, including URLs inside an
+array or a `*` object, so the result is always safe for JSON output.
+
+
+## Errors
+
+`ConfigValidationError` carries every field and file problem that was found:
+
+- `error.errors` is a frozen array of `{ path, source, message, code }`.
+- `error.message` is the multi-line report shown earlier.
+- `code` is one of `missing`, `invalid`, `unknown` or `parse`.
+
+A `parse` error has an empty path and names the file in `source`; a file whose
+extension has no parser is reported the same way. An `unknown` error names the
+file and the key that does not exist. A value that resolves into a sensitive
+field is never shown.
+
+```js
+import { ConfigValidationError } from '@odatnurd/agordisto';
+
+try {
+  config.load({ files: ['app.json5'] });
+} catch (error) {
+  if (error instanceof ConfigValidationError) {
+    for (const entry of error.errors) {
+      console.error(entry.path, entry.code, entry.message);
+    }
+  }
+}
+```
+
+
+## Public API
+
+The supported surface of the package is:
+
+```js
+import {
+  defineConfig,
+  loadEnv,
+  getOsConfigDir,
+  registerType,
+  registerParser,
+  ConfigValidationError,
+} from '@odatnurd/agordisto';
+```
+
+Nothing else is exported. The internal modules are not part of the promise and
+may change between releases.
+
+---
+
+```javascript
+export function defineConfig(schema, options = {}) {}
+```
+
+Create a `Config` instance. No filesystem or environment work is done here.
+
+Options:
+
+- `types` — extra or replacement types for this instance, keyed by name.
+- `parsers` — extra or replacement parsers for this instance, keyed by
+  extension.
+- `redactionText` — the text used for a redacted value. Defaults to
+  `'[REDACTED]'`.
+
+---
+
+```javascript
+export function loadEnv(files = '.env', options = {}) {}
+```
+
+Load one or more `.env` files into the target environment and return `{
+loadedFiles, parsed }`. Options are `override`, `required`, `cwd` and `env`.
+
+---
+
+```javascript
+export function getOsConfigDir(appName, options = {}) {}
+```
+
+Return the OS-standard configuration folder for `appName` without touching the
+filesystem:
+
+- linux: `$XDG_CONFIG_HOME/<appName>`, or `~/.config/<appName>` when the
+  variable is unset or not an absolute path.
+- win32: `%APPDATA%\<appName>`, or `~\AppData\Roaming\<appName>` when the
+  variable is unset or not an absolute path.
+- darwin: `~/Library/Application Support/<appName>`.
+
+The optional `platform`, `env` and `home` members override the running platform,
+the process environment and the home folder. This is mainly a test seam; the
+defaults are what you want in an application. An unsupported platform is an
+error rather than a made-up path, and an unknown option is refused.
+
+---
+
+```javascript
+export function registerType(name, definition) {}
+```
+
+Register a type globally. See [Custom types](#custom-types).
+
+---
+
+```javascript
+export function registerParser(extension, parse) {}
+```
+
+Register a file parser globally. See [Custom file
+parsers](#custom-file-parsers).
+
+---
+
+```javascript
+export class ConfigValidationError extends Error {}
+```
+
+The aggregated error described in [Errors](#errors).
+
+---
+
+### Config methods
+
+| Method | Behavior |
+| --- | --- |
+| `load(options?)` | Resolve every layer, coerce, validate and return the config. |
+| `get(path?)` | A typed value, a group object, or the whole configuration. |
+| `has(path)` | `true` when the path names a field or a group in the schema. |
+| `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `env:VAR`, `file:name` or `cli:--flag`. |
+| `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. |
+| `validate()` | Check the values that are currently resolved, including in-place changes. |
+| `dump(options?)` | A redacted plain object; optionally annotated with sources and docs. |
+| `toJSON()` | The same object as `dump()`, so `JSON.stringify` is safe. |
+| `toString()` | Pretty printed JSON of `dump()`. |
+| `describe()` | Schema metadata for every field, in schema order. |
+
+`load()` options:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `context` | `{}` | Runtime values for dynamic defaults. |
+| `cwd` | `process.cwd()` | Base for relative file and `.env` names. |
+| `files` | `[]` | Configuration files, or `{ path, required }` entries. |
+| `envFiles` | `'.env'` | `.env` files to read; `false` turns this off. |
+| `populateProcessEnv` | `true` | Mirror `.env` values into the target environment. |
+| `env` | `process.env` | The environment object to read (and mirror into). |
+| `argv` | `process.argv.slice(2)` | The arguments to parse. |
+| `parseCli` | `true` | Set to `false` to ignore the command line. |
+| `strict` | `'error'` | Unknown keys in a file: `error`, `warn` or `ignore`. |
+| `onWarn` | `console.warn` | Called for a warning when `strict` is `warn`. |
+
+`describe()` returns one entry per field:
+
+```js
+{
+  path: 'logging.level',
+  type: 'enum',
+  doc: 'Server logging level',
+  env: 'LOG_LEVEL',
+  arg: 'log-level',
+  short: null,
+  required: false,
+  nullable: false,
+  sensitive: false,
+  default: 'info',
+  dynamic: false,
+  values: ['error', 'warn', 'info', 'debug'],
+}
+```
+
+Use it to generate `--help` output or an example configuration file. A dynamic
+default has `dynamic: true` and `default: null`; the function itself is not
+exposed. A field with a dynamic default reports `required` from the same rule
+that `load()` uses, because the default may produce nothing.
+
+`set()` validates immediately and throws a `ConfigValidationError` if the value
+is wrong. If the change breaks a dynamic default that depends on the field, the
+override is rolled back and the error is thrown with the state unchanged. That
+is safer than leaving a half-resolved config behind.
+
+As a special case, `set(path, undefined)` removes the override; the field falls
+back to the value from the loaded layers. `undefined` is not a value, so this is
+the way to undo a programmatic override.
+
+`get()` returns the stored value and does not copy it. A change to a returned
+object or array changes the configuration, and `validate()` checks the values as
+they are at that moment.
+
+`set()` shallow-copies an array and clones a `URL`, but a field of type `*`
+keeps the value that you give it. Copy a value yourself if you will change it
+later.
+
+
+## TODO
+
+- An array item error names the index but shows the whole field value, for
+  example `at index 1: expected a string, received [ 'a', 3 ]`. The report
+  should show the failing item. That needs a way for a type to give the item
+  back to the loader, so this is still to be done.

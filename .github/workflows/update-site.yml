@@ -1,0 +1,28 @@
+name: Update Homepage on Package Publish
+
+on:
+  workflow_run:
+    workflows: ["Publish to NPMJS"]
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      package-version:
+        description: 'The published tag to wait for, e.g. v0.1.0'
+        required: true
+        type: string
+
+jobs:
+  update-site:
+    # The publish workflow runs from a tag for normal releases. Manual publish
+    # runs need to trigger this workflow manually with the version.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch || '', 'v')) }}
+    uses: odatnurd/github-workflows/.github/workflows/update-site.yaml@update-site-v1.0.0
+    with:
+      package-name: '@odatnurd/agordisto'
+      package-version: ${{ github.event_name == 'workflow_dispatch' && inputs.package-version || github.event.workflow_run.head_branch }}
+      poll-interval-seconds: 10
+      poll-timeout-seconds: 300
+      clear-npm-cache: true
+    secrets:
+      site-trigger-token: ${{ secrets.ASTRO_SITE_TRIGGER_TOKEN }}

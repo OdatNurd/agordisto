@@ -1,0 +1,45 @@
+{
+  "name": "@odatnurd/agordisto",
+  "version": "{{VERSION}}",
+  "description": "Simple synchronous configuration for Node",
+  "author": "OdatNurd (https://odatnurd.net)",
+  "homepage": "https://github.com/OdatNurd/agordisto",
+  "bugs": "https://github.com/OdatNurd/agordisto/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OdatNurd/agordisto"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js"
+  },
+  "scripts": {
+    "test": "aegis -c test/aegis.config.js",
+    "check:security": "pnpm audit"
+  },
+  "files": [
+    "lib",
+    "LICENSE"
+  ],
+  "keywords": [
+    "config",
+    "configuration",
+    "dotenv",
+    "environment",
+    "json5",
+    "yaml"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "json5": "^2.2.3",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@axel669/aegis": "^0.4.0"
+  },
+  "packageManager": "pnpm@11.28.13"
+}

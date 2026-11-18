@@ -1,0 +1,6 @@
+# The scopes that are maintained alongside this project are left to deliberate
+# upgrades. This only affects pnpm update/outdated; pnpm audit still checks them
+# for advisories.
+minimumReleaseAgeExclude:
+  - '@axel669/*'
+  - '@odatnurd/*'
