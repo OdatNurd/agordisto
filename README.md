@@ -383,6 +383,21 @@ config.load({
 });
 ```
 
+An entry can also be a function. It receives `{ context }` and returns a filename
+or a `{ path, required }` object. Use it when the name comes from a runtime
+value:
+
+```js
+config.load({
+  context: { baseDir: import.meta.dirname },
+  files: [({ context }) => resolve(context.baseDir, 'app.json5')],
+});
+```
+
+The function runs once per `load()`, before any file is read. Its `context` is
+the object that a dynamic default receives, so a filename can use a runtime
+value, but not a field value.
+
 A missing required file throws an error that names the file. A non-empty file
 with an unknown extension is a `parse` error for that file, collected with the
 other problems in one `ConfigValidationError`, because there is no way to guess
@@ -451,6 +466,15 @@ config.load({
 });
 ```
 
+`envFiles` takes filenames or `{ path, required }` entries, so one file can be
+required while the others stay optional:
+
+```js
+config.load({
+  envFiles: ['.env', { path: '.env.production', required: true }],
+});
+```
+
 `loadEnv()` can also be called directly, early in startup, for code that needs
 the variables before the config is built, or for a third-party SDK that reads
 the environment itself:
@@ -491,7 +515,17 @@ is genuinely required:
 loadEnv('.env.production', { required: true });
 ```
 
-Multi-file loading is merged before it is applied, and later files win:
+An entry can set the flag on its own instead, which is useful when only one of
+several files must exist:
+
+```js
+loadEnv([{ path: '.env.production', required: true }]);
+```
+
+An entry that has no flag of its own uses the `required` option of the call; a
+flag on the entry always wins, in either direction.
+
+Multi-file loading is merged before it is applied, and later files win.
 
 ```js
 loadEnv(['.env', '.env.dev']);
@@ -643,7 +677,9 @@ export function loadEnv(files = '.env', options = {}) {}
 ```
 
 Load one or more `.env` files into the target environment and return `{
-loadedFiles, parsed }`. Options are `override`, `required`, `cwd` and `env`.
+loadedFiles, parsed }`. Options are `override`, `required`, `cwd` and `env`. A
+file may also be given as `{ path, required }`; the flag on the entry wins over
+the option.
 
 ---
 
@@ -733,8 +769,8 @@ The aggregated error described in [Errors](#errors).
 | --- | --- | --- |
 | `context` | `{}` | Runtime values for dynamic defaults. |
 | `cwd` | `process.cwd()` | Base for relative file and `.env` names. |
-| `files` | `[]` | Configuration files, or `{ path, required }` entries. |
-| `envFiles` | `'.env'` | `.env` files to read; `false` turns this off. |
+| `files` | `[]` | Configuration files, `{ path, required }` entries, or functions that return either. |
+| `envFiles` | `'.env'` | `.env` files, or `{ path, required }` entries; `false` turns this off. |
 | `populateProcessEnv` | `true` | Mirror `.env` values into the target environment. |
 | `env` | `process.env` | The environment object to read (and mirror into). |
 | `argv` | `process.argv.slice(2)` | The arguments to parse. |

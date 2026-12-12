@@ -148,6 +148,39 @@ aegis.test`Missing and Required`(() => {
   $.check`a required file that exists is loaded`(
     $.eq(loadEnv('required.env', { cwd: dir, env: {}, required: true }).parsed.REQUIRED, 'yes')
   );
+
+  // An entry can carry its own flag, with or without a list around it.
+  $.check`an entry can require just one file`(
+    $.throwsMessage(
+      () => loadEnv([{ path: 'not-there.env', required: true }], { cwd: dir, env: {} }),
+      'cannot read required env file: not-there.env'
+    ),
+    $.throwsMessage(
+      () => loadEnv({ path: 'not-there.env', required: true }, { cwd: dir, env: {} }),
+      'cannot read required env file: not-there.env'
+    ),
+    $.eq(loadEnv([{ path: 'required.env' }], { cwd: dir, env: {} }).parsed.REQUIRED, 'yes')
+  );
+
+  // An entry without a flag of its own uses the option.
+  $.check`the required option covers an entry`(
+    $.throwsMessage(
+      () => loadEnv([{ path: 'not-there.env' }], { cwd: dir, env: {}, required: true }),
+      'cannot read required env file: not-there.env'
+    )
+  );
+
+  // An entry flag wins over the option, in both directions.
+  $.check`an entry flag overrides the required option`(
+    $.deepEquals(
+      loadEnv([{ path: 'not-there.env', required: false }], {
+        cwd: dir,
+        env: {},
+        required: true,
+      }).loadedFiles,
+      []
+    )
+  );
 });
 
 
@@ -180,7 +213,7 @@ aegis.test`Options`(() => {
     )
   );
 
-  // An empty list, an empty name and a non-string all fail.
+  // An empty list, a non-entry and a bad flag all fail.
   $.check`the file list must be usable`(
     $.throwsMessage(
       () => loadEnv([], { cwd: dir, env: {} }),
@@ -188,11 +221,19 @@ aegis.test`Options`(() => {
     ),
     $.throwsMessage(
       () => loadEnv([''], { cwd: dir, env: {} }),
-      'env files must contain non-empty filenames'
+      'env files must contain filenames or objects with a path'
     ),
     $.throwsMessage(
       () => loadEnv(['.env', 3], { cwd: dir, env: {} }),
-      'env files must contain non-empty filenames'
+      'env files must contain filenames or objects with a path'
+    ),
+    $.throwsMessage(
+      () => loadEnv([{}], { cwd: dir, env: {} }),
+      'env files must contain filenames or objects with a path'
+    ),
+    $.throwsMessage(
+      () => loadEnv([{ path: '.env', required: 'yes' }], { cwd: dir, env: {} }),
+      "the required flag for '.env' must be a boolean"
     )
   );
 });
@@ -261,6 +302,15 @@ aegis.test`Config Integration`(() => {
   $.check`a missing env file falls back to the other layers`(
     $.eq(load({ envFiles: 'not-there.env' }).get('value'), 'default')
   );
+
+  // An entry can be required, so load() fails before anything resolves.
+  $.check`load() accepts a required entry`(
+    $.eq(load({ envFiles: [{ path: '.env', required: true }] }).get('value'), 'from-dotenv'),
+    $.throwsMessage(
+      () => load({ envFiles: [{ path: 'not-there.env', required: true }] }),
+      'cannot read required env file: not-there.env'
+    )
+  );
 });
 
 
@@ -282,6 +332,30 @@ aegis.test`Empty Values`(() => {
   // No variable means the default.
   $.check`the default is used when the variable is absent`(
     $.eq(load().get('nullable'), 1)
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* An own key that holds undefined is not a value. */
+aegis.test`Undefined Values`(() => {
+  // The file value replaces the undefined one in the environment object.
+  const env = { VALUE: undefined };
+  const config = load({ envFiles: '.env', env });
+
+  $.check`an undefined value is replaced in the environment object`(
+    $.eq(env.VALUE, 'from-dotenv'),
+    $.eq(config.get('value'), 'from-dotenv')
+  );
+
+  // loadEnv() applies the same rule to a custom environment object.
+  const direct = { VALUE: undefined };
+  loadEnv('.env', { cwd: dir, env: direct });
+
+  $.check`loadEnv replaces an undefined value`(
+    $.eq(direct.VALUE, 'from-dotenv')
   );
 });
 

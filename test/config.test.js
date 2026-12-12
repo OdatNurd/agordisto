@@ -558,7 +558,31 @@ aegis.test`Load Controls`(() => {
     $.throwsMessage(() => load({ parseCli: 'yes' }), 'parseCli must be a boolean'),
     $.throwsMessage(() => load({ onWarn: 3 }), 'onWarn must be a function'),
     $.throwsMessage(() => load({ cwd: '' }), 'cwd must be a non-empty string'),
-    $.throwsMessage(() => load({ files: [3] }), 'files must contain filenames or objects with a path')
+    $.throwsMessage(() => load({ files: [3] }), 'files must contain filenames or objects with a path'),
+    $.throwsMessage(
+      () => load({ files: [{ path: 'app.json5', required: 'yes' }] }),
+      "the required flag for 'app.json5' must be a boolean"
+    )
+  );
+
+  // An entry can be a function, so a name can be built from the context.
+  const built = load({
+    context: { appName: 'app' },
+    files: [({ context }) => `${context.appName}.json5`],
+  });
+
+  $.check`a files entry can be built from the context`(
+    $.eq(built.get('value'), 'file'),
+    $.eq(built.source('value'), 'file:app.json5')
+  );
+
+  // A function has to produce one of the other entry forms.
+  $.check`a files function must return a usable entry`(
+    $.throwsMessage(() => load({ files: [() => 3] }), 'files must contain filenames or objects with a path'),
+    $.eq(
+      load({ files: () => ({ path: 'app.json5', required: true }) }).get('value'),
+      'file'
+    )
   );
 
   const config = load();
