@@ -53,6 +53,9 @@ logging:
 
 writeFile(dir, 'upper.YAML', 'name: upper\n');
 writeFile(dir, 'empty.yaml', '');
+writeFile(dir, 'empty.json', '');
+writeFile(dir, 'empty.json5', '');
+writeFile(dir, 'blank.json5', '  \n\t\n');
 writeFile(dir, 'bad.json5', '{ name: ');
 writeFile(dir, 'top.json', '[1, 2, 3]');
 writeFile(dir, 'group.json5', "{ logging: 'nope' }");
@@ -103,9 +106,26 @@ aegis.test`File Formats`(() => {
     $.eq(load({ files: ['upper.YAML'] }).get('name'), 'upper')
   );
 
-  // An empty file adds no values.
+  // An empty file adds no values, in every format.
   $.check`an empty yaml file is an empty configuration`(
     $.eq(load({ files: ['empty.yaml'] }).get('name'), 'default')
+  );
+
+  $.check`an empty json or json5 file is an empty configuration`(
+    $.eq(load({ files: ['empty.json'] }).get('name'), 'default'),
+    $.eq(load({ files: ['empty.json5'] }).get('name'), 'default')
+  );
+
+  $.check`a file of whitespace alone is empty`(
+    $.eq(load({ files: ['blank.json5'] }).get('name'), 'default')
+  );
+
+  // A required file needs to exist; its content can still be empty.
+  $.check`an empty required file is skipped`(
+    $.eq(
+      load({ files: [{ path: 'empty.json', required: true }] }).get('name'),
+      'default'
+    )
   );
 
   // files can be one string.

@@ -383,10 +383,10 @@ config.load({
 });
 ```
 
-A missing required file throws an error that names the file. A file with an
-unknown extension is a `parse` error for that file, collected with the other
-problems in one `ConfigValidationError`, because there is no way to guess how to
-read it.
+A missing required file throws an error that names the file. A non-empty file
+with an unknown extension is a `parse` error for that file, collected with the
+other problems in one `ConfigValidationError`, because there is no way to guess
+how to read it.
 
 The built-in formats are:
 
@@ -400,11 +400,11 @@ The built-in formats are:
 `.json` uses the JSON5 parser on purpose, so comments and trailing commas work
 in either extension.
 
-A non-empty file must contain an object at the top level; an empty file, or one
-that parses to `null`, is skipped. Nested objects map to groups, and a dotted
-key such as `'logging.level'` names a field directly. A value that is an object
-assigned to a field of type `*` stays whole instead of being walked as
-configuration keys.
+A non-empty file must contain an object at the top level; an empty file, one
+that is only whitespace, or one that parses to `null`, is skipped. Nested
+objects map to groups, and a dotted key such as `'logging.level'` names a field
+directly. A value that is an object assigned to a field of type `*` stays whole
+instead of being walked as configuration keys.
 
 An unknown key is an error by default, because a typo such as `loging.level`
 should not silently fall back to a default:
@@ -424,8 +424,10 @@ config.load({
 `parsers` option of `defineConfig()` adds or replaces one for a single instance.
 The extension is normalized, so `'toml'` and `'.TOML'` name the same parser.
 
-The parser receives the file contents and must return an object. `smol-toml` is
-not a dependency of this package; install it if you want TOML.
+The parser receives the file contents and must return an object. It is not
+called for an empty file, or one that is only whitespace: the file is skipped
+before the parser runs. `smol-toml` is not a dependency of this package; install
+it if you want TOML.
 
 ```js
 import { registerParser } from '@odatnurd/agordisto';
