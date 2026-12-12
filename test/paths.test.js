@@ -74,6 +74,76 @@ aegis.test`Linux`(() => {
       '/home/bob/.config/omphalos'
     )
   );
+
+  // A variable named by the caller wins over the XDG base, and the app name is
+  // not added to the value.
+  $.check`a named variable chooses the folder`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: {
+          XDG_CONFIG_HOME: '/xdg/config',
+          OMPHALOS_CONFIG_DIR: '/srv/custom',
+        },
+        home: '/home/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '/srv/custom'
+    )
+  );
+
+  // The named value is normalized, so a trailing slash is not kept.
+  $.check`a named variable is normalized`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: { OMPHALOS_CONFIG_DIR: '/srv/omphalos/' },
+        home: '/home/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '/srv/omphalos'
+    )
+  );
+
+  // An empty, relative, non-text or missing value is ignored.
+  $.check`an unusable named variable falls back`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: { XDG_CONFIG_HOME: '/xdg/config', OMPHALOS_CONFIG_DIR: '' },
+        home: '/home/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '/xdg/config/omphalos'
+    ),
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: { XDG_CONFIG_HOME: '/xdg/config', OMPHALOS_CONFIG_DIR: 'relative/config' },
+        home: '/home/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '/xdg/config/omphalos'
+    ),
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: { XDG_CONFIG_HOME: '/xdg/config', OMPHALOS_CONFIG_DIR: 42 },
+        home: '/home/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '/xdg/config/omphalos'
+    ),
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: { XDG_CONFIG_HOME: '/xdg/config' },
+        home: '/home/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '/xdg/config/omphalos'
+    )
+  );
 });
 
 
@@ -129,6 +199,87 @@ aegis.test`Windows`(() => {
       'C:\\Users\\bob\\AppData\\Roaming\\omphalos'
     )
   );
+
+  // A variable named by the caller wins over APPDATA.
+  $.check`a named variable chooses the folder`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'win32',
+        env: {
+          APPDATA: 'C:\\Users\\bob\\AppData\\Roaming',
+          OMPHALOS_CONFIG_DIR: 'C:\\ProgramData\\omphalos',
+        },
+        home: 'C:\\Users\\bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      'C:\\ProgramData\\omphalos'
+    )
+  );
+
+  // A relative named value is ignored.
+  $.check`a relative named variable falls back`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'win32',
+        env: { OMPHALOS_CONFIG_DIR: 'relative\\config' },
+        home: 'C:\\Users\\bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      'C:\\Users\\bob\\AppData\\Roaming\\omphalos'
+    )
+  );
+
+  // A rooted path has no drive, so it is not a complete path.
+  $.check`a drive-less named variable falls back`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'win32',
+        env: { OMPHALOS_CONFIG_DIR: '\\srv\\omphalos' },
+        home: 'C:\\Users\\bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      'C:\\Users\\bob\\AppData\\Roaming\\omphalos'
+    )
+  );
+
+  // A UNC share is a complete path.
+  $.check`a UNC named variable is used`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'win32',
+        env: { OMPHALOS_CONFIG_DIR: '\\\\server\\share\\omphalos' },
+        home: 'C:\\Users\\bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '\\\\server\\share\\omphalos'
+    )
+  );
+
+  // A device path is rooted, but it does not name a folder.
+  $.check`a device named variable falls back`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'win32',
+        env: { OMPHALOS_CONFIG_DIR: '\\\\.\\C:\\omphalos' },
+        home: 'C:\\Users\\bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      'C:\\Users\\bob\\AppData\\Roaming\\omphalos'
+    )
+  );
+
+  // An extended-length path is complete and is kept.
+  $.check`an extended-length named variable is used`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'win32',
+        env: { OMPHALOS_CONFIG_DIR: '\\\\?\\C:\\omphalos' },
+        home: 'C:\\Users\\bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '\\\\?\\C:\\omphalos'
+    )
+  );
 });
 
 
@@ -160,6 +311,19 @@ aegis.test`macOS`(() => {
       '/Users/bob/Library/Application Support/my app'
     )
   );
+
+  // A named variable chooses the folder on macOS as well.
+  $.check`a named variable chooses the folder`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'darwin',
+        env: { OMPHALOS_CONFIG_DIR: '/opt/omphalos' },
+        home: '/Users/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
+      '/opt/omphalos'
+    )
+  );
 });
 
 
@@ -186,6 +350,15 @@ aegis.test`Rejected Input`(() => {
   $.check`an unsupported platform is an error`(
     $.throwsMessage(
       () => getOsConfigDir('omphalos', { platform: 'freebsd', env: {}, home: '/home/bob' }),
+      "unsupported platform 'freebsd'"
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'freebsd',
+        env: { OMPHALOS_CONFIG_DIR: '/srv/custom' },
+        home: '/home/bob',
+        envVar: 'OMPHALOS_CONFIG_DIR',
+      }),
       "unsupported platform 'freebsd'"
     )
   );
@@ -216,6 +389,24 @@ aegis.test`Rejected Input`(() => {
     $.throwsMessage(
       () => getOsConfigDir('omphalos', { platform: 'linux', env: {}, home: '' }),
       'home must be a non-empty string'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'linux', env: {}, home: '/home/bob', envVar: '',
+      }),
+      'envVar must be a non-empty string'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'linux', env: {}, home: '/home/bob', envVar: 3,
+      }),
+      'envVar must be a non-empty string'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'linux', env: {}, home: '/home/bob', envVar: '   ',
+      }),
+      'envVar must be a non-empty string'
     )
   );
 

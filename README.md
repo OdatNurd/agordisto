@@ -663,6 +663,26 @@ the process environment and the home folder. This is mainly a test seam; the
 defaults are what you want in an application. An unsupported platform is an
 error rather than a made-up path, and an unknown option is refused.
 
+The optional `envVar` member names a variable that chooses the folder outright:
+
+```js
+getOsConfigDir('my-app', { envVar: 'MY_APP_CONFIG_DIR' });
+```
+
+When that variable holds an absolute path, the function returns it and does not
+append `appName`: the variable holds the full folder, not a base folder. This
+wins over `XDG_CONFIG_HOME` and `APPDATA`.
+
+A value that is missing, empty or relative is ignored, just like a relative
+`XDG_CONFIG_HOME`, and the OS default is used instead.
+
+On Windows the value must be a drive path (`C:\...`), a UNC path
+(`\\server\share\...`) or an extended-length path; a rooted path such as
+`\cfg` has no drive of its own, so it is ignored.
+
+No file or folder is read or created; the code that uses the path decides
+whether to create the folder.
+
 ---
 
 ```javascript
