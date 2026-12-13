@@ -400,6 +400,24 @@ aegis.test`The Process Environment`(() => {
 });
 
 
+/* A one character variable name is usable, so it is not refused. */
+aegis.test`One Character Names`(() => {
+  const config = defineConfig({
+    flag: { type: 'string', env: 'F' },
+  }).load({
+    cwd: dir,
+    envFiles: false,
+    env: { F: 'short' },
+    argv: [],
+  });
+
+  $.check`a one character environment name works`(
+    $.eq(config.get('flag'), 'short'),
+    $.eq(config.source('flag'), 'env:F')
+  );
+});
+
+
 /******************************************************************************/
 
 

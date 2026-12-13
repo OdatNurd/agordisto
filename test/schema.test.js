@@ -180,6 +180,40 @@ aegis.test`Rejects Bad Field Properties`(() => {
     )
   );
 
+  // A one character environment name is usable, so it is allowed.
+  $.check`a one character env name is allowed`(
+    $.eq(defineConfig({ a: { type: 'string', env: 'X' } }).has('a'), true)
+  );
+
+  // A runtime field is derived from the context, so it has no wiring and it
+  // needs a default to derive its value from.
+  $.check`a runtime field has no wiring and needs a default`(
+    $.eq(
+      schemaError({ a: { type: 'string', runtime: 'yes', default: 'x' } }),
+      "invalid schema: 'a' has a non-boolean 'runtime'"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', runtime: true, env: 'A', default: 'x' } }),
+      "invalid schema: 'a' is a runtime field and must not have an env name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', runtime: true, arg: 'a', default: 'x' } }),
+      "invalid schema: 'a' is a runtime field and must not have an arg name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', runtime: true, short: 'a', default: 'x' } }),
+      "invalid schema: 'a' is a runtime field and must not have a short name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', runtime: true } }),
+      "invalid schema: 'a' is a runtime field and needs a function default"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', runtime: true, default: 'x' } }),
+      "invalid schema: 'a' is a runtime field and needs a function default"
+    )
+  );
+
   // A non-function validate is refused.
   $.check`validate is a function`(
     $.eq(
@@ -422,6 +456,7 @@ aegis.test`Describe`(() => {
       sensitive: false,
       default: 'demo',
       dynamic: false,
+      runtime: false,
     })
   );
 

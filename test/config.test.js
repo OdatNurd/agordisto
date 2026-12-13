@@ -14,6 +14,8 @@ export const name = 'Configuration Engine';
 const dir = tempDir('config');
 
 writeFile(dir, 'app.json5', "{ value: 'file', baseDir: '/from-file' }");
+writeFile(dir, 'runtime.json5', "{ configDir: '/from-file' }");
+writeFile(dir, 'nested.json5', "{ app: { configDir: '/from-file' } }");
 writeFile(dir, '.env', 'APP_VALUE=dotenv\n');
 
 
@@ -213,6 +215,141 @@ aegis.test`Dynamic Default Evaluation`(() => {
     $.eq(config.get('value'), 'env'),
     $.eq(calls, 0),
     $.eq(config.source('value'), 'env:VALUE')
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* A runtime field comes from the load context and from no other layer. */
+aegis.test`Runtime Fields`(() => {
+  const runtimeSchema = {
+    configDir: {
+      type: 'string',
+      runtime: true,
+      default: ({ context }) => context.configDir,
+    },
+    storageFile: {
+      type: 'string',
+      default: ({ get }) => `${get('configDir')}/storage.json`,
+    },
+  };
+
+  const loadRuntime = (options = {}) => defineConfig(runtimeSchema).load(isolatedOptions({
+    cwd: dir,
+    files: [],
+    ...options,
+  }));
+
+  const config = loadRuntime({ context: { configDir: '/ctx' } });
+
+  // The default supplies the value, and the derived field follows it.
+  $.check`a runtime field takes its value from the context`(
+    $.eq(config.get('configDir'), '/ctx'),
+    $.eq(config.source('configDir'), 'dynamic'),
+    $.eq(config.get('storageFile'), '/ctx/storage.json')
+  );
+
+  const fromEnv = loadRuntime({
+    context: { configDir: '/ctx' },
+    envFiles: '.env',
+    env: { configDir: '/env' },
+  });
+
+  // A variable with the same spelling cannot supply the value.
+  $.check`a runtime field ignores the environment`(
+    $.eq(fromEnv.get('configDir'), '/ctx'),
+    $.eq(fromEnv.source('configDir'), 'dynamic')
+  );
+
+  const fileError = caught(() => loadRuntime({
+    context: { configDir: '/ctx' },
+    files: ['runtime.json5'],
+  }));
+
+  // A file value is reported rather than silently losing to the context.
+  $.check`a file cannot set a runtime field`(
+    $.instanceof(fileError, ConfigValidationError),
+    $.eq(fileError.errors.length, 1),
+    $.eq(fileError.errors[0].path, 'configDir'),
+    $.eq(fileError.errors[0].source, 'file:runtime.json5'),
+    $.eq(fileError.errors[0].code, 'runtime'),
+    $.eq(fileError.errors[0].message, 'a runtime field cannot be set from a file')
+  );
+
+  // The file error is not an unknown key, so strict does not soften it.
+  $.check`a file value is refused whatever strict says`(
+    $.eq(
+      caught(() => loadRuntime({
+        context: { configDir: '/ctx' },
+        files: ['runtime.json5'],
+        strict: 'warn',
+      })).errors?.[0].code,
+      'runtime'
+    ),
+    $.eq(
+      caught(() => loadRuntime({
+        context: { configDir: '/ctx' },
+        files: ['runtime.json5'],
+        strict: 'ignore',
+      })).errors?.[0].code,
+      'runtime'
+    )
+  );
+
+  // The guard works at any depth, not only at the top level.
+  const nestedError = caught(() => defineConfig({
+    app: {
+      configDir: { type: 'string', runtime: true, default: ({ context }) => context.configDir },
+    },
+  }).load(isolatedOptions({
+    cwd: dir,
+    files: ['nested.json5'],
+    context: { configDir: '/ctx' },
+  })));
+
+  $.check`a file cannot set a nested runtime field`(
+    $.eq(nestedError.errors[0].path, 'app.configDir'),
+    $.eq(nestedError.errors[0].source, 'file:nested.json5'),
+    $.eq(nestedError.errors[0].code, 'runtime')
+  );
+
+  // set() refuses the field and leaves the derived value alone.
+  $.check`set refuses a runtime field`(
+    $.throwsMessage(
+      () => config.set('configDir', '/set'),
+      "'configDir' is a runtime field; it cannot be set"
+    ),
+    $.throwsMessage(
+      () => config.set('configDir', undefined),
+      "'configDir' is a runtime field; it cannot be set"
+    ),
+    $.eq(config.get('configDir'), '/ctx'),
+    $.eq(config.get('storageFile'), '/ctx/storage.json')
+  );
+
+  // A runtime default that produces nothing follows the required rule.
+  const missing = caught(() => loadRuntime());
+  const optional = defineConfig({
+    configDir: { type: 'string', runtime: true, required: false, default: () => undefined },
+  }).load(isolatedOptions());
+
+  $.check`a runtime default that produces nothing is missing`(
+    $.instanceof(missing, ConfigValidationError),
+    $.eq(missing.errors[0].path, 'configDir'),
+    $.eq(missing.errors[0].code, 'missing'),
+    $.eq(optional.get('configDir'), undefined)
+  );
+
+  const [runtimeInfo, plainInfo] = config.describe();
+
+  // describe() marks the field so a help or file generator can skip it.
+  $.check`describe marks a runtime field`(
+    $.eq(runtimeInfo.path, 'configDir'),
+    $.eq(runtimeInfo.runtime, true),
+    $.eq(plainInfo.path, 'storageFile'),
+    $.eq(plainInfo.runtime, false)
   );
 });
 

@@ -2,14 +2,16 @@
 
 `agordisto` is a small, synchronous configuration library for Node. The name is
 Esperanto for "the one who handles configuration", which is a fair description
-of the job and a lot more fun to type than `config`.
+of the job and a lot more fun to type than `config`, though also harder to
+spell correctly.
 
 It exists to replace `convict` and `dotenv` in my own projects, but perhaps
-others may be enamoured with its opintionated thoughts on configuration/
+others may be enamoured with its opintionated thoughts on configuration.
 
 Largely, I created this because `convict` is CommonJS, there is no way to get a
-dynamic value, and it has too much boilerplate that I would rather wrap. Also,
-I found myself constantly wondering where values were coming from.
+dynamic value without weird nonsense, and it has too much boilerplate that I
+would rather wrap. Also, I found myself constantly wondering where values were
+coming from when debugging things.
 
 `agordisto` fixes these things;
   - defining a schema does no I/O at all.
@@ -195,6 +197,7 @@ immediately.
 | `default` | any or function | A literal fallback, or a function that receives `{ context, get }`. |
 | `required` | boolean | Whether a value must be present. See below. |
 | `nullable` | boolean | Allows `null` as a value. An empty environment value becomes `null`. |
+| `runtime` | boolean | The value comes only from a function `default`, normally from the load context. No `env`, `arg` or `short`. See below. |
 | `env` | string | Environment variable name for this field. No whitespace or `=`. |
 | `arg` | string | Long command line option, without the leading dashes. |
 | `short` | string | One-letter command line alias. Requires `arg`. |
@@ -254,6 +257,34 @@ circular dynamic default: baseDir -> configDir -> baseDir
 
 `get()` only works on a field. Reading a group, or a name that is not in the
 schema, is a programming error and says so.
+
+
+### Runtime fields
+
+A runtime field is derived by the program. Its value comes from its function
+default, which normally reads `context`. No other layer can supply the value.
+
+```js
+defineConfig({
+  configDir: {
+    type: 'string',
+    runtime: true,
+    default: ({ context }) => context.configDir,
+  },
+  storageFile: {
+    type: 'string',
+    default: ({ get }) => resolve(get('configDir'), 'storage.json'),
+  },
+});
+```
+
+`runtime` needs a function `default`, because that is where the value comes from.
+It cannot be combined with `env`, `arg` or `short`; the schema fails at
+definition time. A configuration file that holds a value for the field fails the
+load with a `runtime` error, whatever `strict` says. The environment and the
+command line have no way in, since the field has no wiring for them. `set()`
+refuses the field. `describe()` gives it `runtime: true`, so a helper that
+writes an example file can leave it out.
 
 
 ### Required and nullable
@@ -618,12 +649,13 @@ array or a `*` object, so the result is always safe for JSON output.
 
 - `error.errors` is a frozen array of `{ path, source, message, code }`.
 - `error.message` is the multi-line report shown earlier.
-- `code` is one of `missing`, `invalid`, `unknown` or `parse`.
+- `code` is one of `missing`, `invalid`, `unknown`, `runtime` or `parse`.
 
 A `parse` error has an empty path and names the file in `source`; a file whose
 extension has no parser is reported the same way. An `unknown` error names the
-file and the key that does not exist. A value that resolves into a sensitive
-field is never shown.
+file and the key that does not exist. A `runtime` error names a file that tries
+to set a field the program derives from its context. A value that resolves into
+a sensitive field is never shown.
 
 ```js
 import { ConfigValidationError } from '@odatnurd/agordisto';
@@ -760,7 +792,7 @@ The aggregated error described in [Errors](#errors).
 | `get(path?)` | A typed value, a group object, or the whole configuration. |
 | `has(path)` | `true` when the path names a field or a group in the schema. |
 | `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `env:VAR`, `file:name` or `cli:--flag`. |
-| `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. |
+| `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. A runtime field is refused. |
 | `validate()` | Check the values that are currently resolved, including in-place changes. |
 | `dump(options?)` | A redacted plain object; optionally annotated with sources and docs. |
 | `toJSON()` | The same object as `dump()`, so `JSON.stringify` is safe. |
@@ -797,14 +829,16 @@ The aggregated error described in [Errors](#errors).
   sensitive: false,
   default: 'info',
   dynamic: false,
+  runtime: false,
   values: ['error', 'warn', 'info', 'debug'],
 }
 ```
 
 Use it to generate `--help` output or an example configuration file. A dynamic
 default has `dynamic: true` and `default: null`; the function itself is not
-exposed. A field with a dynamic default reports `required` from the same rule
-that `load()` uses, because the default may produce nothing.
+exposed. A runtime field has `runtime: true`, and every other field has
+`runtime: false`. A field with a dynamic default reports `required` from the
+same rule that `load()` uses, because the default may produce nothing.
 
 `set()` validates immediately and throws a `ConfigValidationError` if the value
 is wrong. If the change breaks a dynamic default that depends on the field, the
@@ -814,6 +848,8 @@ is safer than leaving a half-resolved config behind.
 As a special case, `set(path, undefined)` removes the override; the field falls
 back to the value from the loaded layers. `undefined` is not a value, so this is
 the way to undo a programmatic override.
+
+A runtime field cannot be set at all; `set()` throws, even for `undefined`.
 
 `get()` returns the stored value and does not copy it. A change to a returned
 object or array changes the configuration, and `validate()` checks the values as
