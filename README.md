@@ -358,10 +358,10 @@ On the command line the same field is built from repetition:
 --tag a --tag b   # ['a', 'b']
 ```
 
-Each element is checked against `items`. A bad element names its position: `at
-index 1: expected an integer`. An item type is applied without field options, so
-`items: 'enum'` is rejected; an enum needs its own `values`. Use a custom item
-type for anything richer.
+Each element is checked against `items`. A bad element names its position and
+shows the element: `at index 1: expected an integer, received "x"`. An item type
+is applied without field options, so `items: 'enum'` is rejected; an enum needs
+its own `values`. Use a custom item type for anything richer.
 
 ### Custom types
 
@@ -398,6 +398,20 @@ registerType('semverRange', {
   `port` and `array` set it.
 - Built-in names cannot be replaced globally. Replacing them on one instance
   is allowed.
+
+A type can name the exact value that failed. Throw an error with a `value`
+property, and the report shows that value instead of the whole field value. The
+array type uses this to name the element that failed.
+
+```js
+const error = new Error('expected a valid tag');
+error.value = value;
+throw error;
+```
+
+This contract applies to a type's `coerce` and `validate` functions. The
+field-level `validate` option is separate; an error that it throws reports the
+whole field value.
 
 A custom validator message is never trusted with a sensitive value: for a
 `sensitive: true` field the error says only `invalid value (value redacted)`.
@@ -858,11 +872,3 @@ they are at that moment.
 `set()` shallow-copies an array and clones a `URL`, but a field of type `*`
 keeps the value that you give it. Copy a value yourself if you will change it
 later.
-
-
-## TODO
-
-- An array item error names the index but shows the whole field value, for
-  example `at index 1: expected a string, received [ 'a', 3 ]`. The report
-  should show the failing item. That needs a way for a type to give the item
-  back to the loader, so this is still to be done.

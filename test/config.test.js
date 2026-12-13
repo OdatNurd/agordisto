@@ -800,7 +800,7 @@ aegis.test`Accessors`(() => {
   $.check`validate catches a value that was mutated in place`(
     $.instanceof(mutated, ConfigValidationError),
     $.eq(mutated.errors[0].path, 'tags'),
-    $.eq(mutated.errors[0].message.includes('at index 1: expected a string'), true)
+    $.eq(mutated.errors[0].message, 'at index 1: expected a string, received 3')
   );
 
   // A bad dump option is named.

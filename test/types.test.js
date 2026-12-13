@@ -63,12 +63,27 @@ registerType('maybe', {
   validate: source => (source === 'yes' ? true : 'expected yes'),
 });
 
+/* A type that names the exact value that failed, the way the array type does
+ * for its items. */
+registerType('tagged', {
+  coerce() {
+    throw Object.assign(new Error('tagged failed'), { value: 'inner' });
+  },
+});
+
+registerType('deep', {
+  validate() {
+    throw Object.assign(new Error('deep no'), { value: 'leaf' });
+  },
+});
+
 
 const filesDir = tempDir('types');
 writeFile(filesDir, 'string.json', '{"value": 3}');
 writeFile(filesDir, 'integer.json', '{"value": "3"}');
 writeFile(filesDir, 'url.json', '{"value": "https://example.com/x"}');
 writeFile(filesDir, 'array.json', '{"value": "a,b"}');
+writeFile(filesDir, 'items.json', '{"value": ["a", 3]}');
 
 
 /******************************************************************************/
@@ -470,6 +485,95 @@ aegis.test`Array`(() => {
     )
   );
 
+  // The report shows the item, not the whole array.
+  $.check`a bad item shows the item from a file`(
+    $.eq(
+      errorOf({ type: 'array', items: 'string' }, { files: ['items.json'], cwd: filesDir }).message,
+      'at index 1: expected a string, received 3'
+    ),
+    $.eq(
+      envError({ type: 'array' }, '[1,2]').message,
+      'at index 0: expected a string, received 1'
+    ),
+    $.eq(
+      setError({ type: 'array', items: 'string', default: [] }, ['a', 3]).message,
+      'at index 1: expected a string, received 3'
+    )
+  );
+
+  // A numeric item that is not finite keeps the text that was typed.
+  $.check`a bad number keeps the typed text`(
+    $.eq(
+      envError({ type: 'array', items: 'integer' }, '1,x').message,
+      'at index 1: expected an integer, received "x"'
+    ),
+    $.eq(
+      errorOf(
+        { type: 'array', items: 'integer', arg: 'value' },
+        { argv: ['--value', '3', '--value', 'x'] }
+      ).message,
+      'at index 1: expected an integer, received "x"'
+    )
+  );
+
+  // An undefined item is shown rather than left out.
+  $.check`an undefined item is shown`(
+    $.eq(
+      setError({ type: 'array', items: 'string', default: [] }, [undefined]).message,
+      'at index 0: expected a string, received undefined'
+    )
+  );
+
+  // An object item is shown in the report.
+  $.check`an object item is shown`(
+    $.eq(
+      setError({ type: 'array', items: 'string', default: [] }, [{ a: 1 }]).message,
+      'at index 0: expected a string, received { a: 1 }'
+    )
+  );
+
+  // A nested array error names the deepest item.
+  $.check`a nested array names the deepest item`(
+    $.eq(
+      errorOf({ type: 'array', items: 'array', default: [[1, 2]] }).message,
+      'at index 0: at index 0: expected a string, received 1'
+    )
+  );
+
+  // A rule for the whole array still shows the whole array.
+  $.check`a length error shows the whole array`(
+    $.eq(
+      errorOf(
+        { type: 'array', items: 'string', min: 3 },
+        { files: ['items.json'], cwd: filesDir }
+      ).message,
+      "expected at least 3 items, received [ 'a', 3 ]"
+    )
+  );
+
+  // A sensitive array never shows the item.
+  $.check`sensitive items stay redacted`(
+    $.eq(
+      errorOf(
+        { type: 'array', items: 'string', sensitive: true },
+        { files: ['items.json'], cwd: filesDir }
+      ).message,
+      'invalid value (value redacted)'
+    )
+  );
+
+  // A custom item type can name its own failing value, from coerce or validate.
+  $.check`a custom item can name its value`(
+    $.eq(
+      errorOf({ type: 'array', items: 'tagged', default: ['x'] }).message,
+      'item 0: tagged failed, received "inner"'
+    ),
+    $.eq(
+      errorOf({ type: 'array', items: 'deep', default: ['x'] }).message,
+      'at index 0: deep no, received "leaf"'
+    )
+  );
+
   // min and max count items.
   $.check`the length range is enforced`(
     $.eq(
@@ -577,6 +681,18 @@ aegis.test`Custom Types`(() => {
     $.eq(
       errorOf({ type: 'boom', default: 'x', required: false }).message,
       'boom failed, received "x"'
+    )
+  );
+
+  // A custom type can name the exact value that failed, outside an array too.
+  $.check`a custom type can name the value`(
+    $.eq(
+      errorOf({ type: 'tagged', default: 'x' }).message,
+      'tagged failed, received "inner"'
+    ),
+    $.eq(
+      errorOf({ type: 'deep', default: 'x' }).message,
+      'deep no, received "leaf"'
     )
   );
 
