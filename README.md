@@ -195,11 +195,11 @@ immediately.
 | `default` | any or function | A literal fallback, or a function that receives `{ context, get }`. |
 | `required` | boolean | Whether a value must be present. See below. |
 | `nullable` | boolean | Allows `null` as a value. An empty environment value becomes `null`. |
-| `env` | string | Environment variable name for this field. |
+| `env` | string | Environment variable name for this field. No whitespace or `=`. |
 | `arg` | string | Long command line option, without the leading dashes. |
-| `short` | string | One-character command line alias. Requires `arg`. |
+| `short` | string | One-letter command line alias. Requires `arg`. |
 | `sensitive` | boolean | Redacts the value on every output surface. |
-| `min` / `max` | number | Numeric bounds, or length bounds for strings and arrays. |
+| `min` / `max` | number | Bounds for a type that supports them: `string`, `number`, `integer`, `port` and `array`. |
 | `values` | array | Allowed values for an `enum`. Strings and numbers only. |
 | `items` | string | Element type for an `array`. Defaults to `'string'`. |
 | `separator` | string | Separator for a non-JSON array in an environment variable. Defaults to `','`. |
@@ -294,8 +294,8 @@ created, so a schema can use them directly.
 | `string` | `string` | `min` / `max` check the length in characters. |
 | `boolean` | `boolean` | From a string, `true`/`1`/`yes`/`on`/`enabled` and `false`/`0`/`no`/`off`/`disabled` (any case). |
 | `number` | `number` | Must be finite. `min` / `max` check the value. |
-| `integer` | `number` | A whole number. `"3.5"` fails rather than being truncated. |
-| `port` | `number` | An integer from 1 to 65535, or 0 through 65535 with `allowZero`. |
+| `integer` | `number` | A whole number. `"3.5"` fails rather than being truncated. `min` / `max` check the value. |
+| `port` | `number` | An integer from 1 to 65535, or 0 through 65535 with `allowZero`. `min` / `max` narrow that range. |
 | `url` | `URL` | A native `URL` instance. Strings are parsed from any layer. |
 | `enum` | `string` or `number` | A value from `values`. A numeric value can arrive as a string. |
 | `array` | `Array` | `items` names the element type; `min`/`max` check the length. |
@@ -361,6 +361,10 @@ registerType('semverRange', {
   was broken. It may also throw; the thrown message is used.
 - Either function may be left out of the definition. A type with neither is
   pointless but legal.
+- `bounds: true` lets a field of this type use `min` and `max`. The type checks
+  those bounds in `validate`. Without the flag, a field that sets `min` or `max`
+  is rejected while the schema is defined. Only `string`, `number`, `integer`,
+  `port` and `array` set it.
 - Built-in names cannot be replaced globally. Replacing them on one instance
   is allowed.
 
@@ -545,7 +549,7 @@ object; it defaults to `process.env`).
 ## Command Line Arguments
 
 A field with an `arg` name becomes a command line option. `short` adds a
-single-character alias.
+single-letter alias.
 
 ```js
 defineConfig({

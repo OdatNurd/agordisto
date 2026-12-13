@@ -132,10 +132,18 @@ aegis.test`Rejects Bad Field Properties`(() => {
     )
   );
 
-  // An empty env name is refused.
+  // An empty env name, or one with whitespace or '=', is refused.
   $.check`the env name must be usable`(
     $.eq(
       schemaError({ a: { type: 'string', env: '' } }),
+      "invalid schema: 'a' has an invalid env name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', env: 'A=B' } }),
+      "invalid schema: 'a' has an invalid env name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', env: 'A B' } }),
       "invalid schema: 'a' has an invalid env name"
     )
   );
@@ -152,10 +160,18 @@ aegis.test`Rejects Bad Field Properties`(() => {
     )
   );
 
-  // Two characters fail, and a short name without an arg fails.
-  $.check`the short name is one character and needs an arg`(
+  // A non-letter, two characters, or a missing arg all fail.
+  $.check`the short name is one letter and needs an arg`(
     $.eq(
       schemaError({ a: { type: 'string', short: 'ab' } }),
+      "invalid schema: 'a' has an invalid short name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', arg: 'one', short: '1' } }),
+      "invalid schema: 'a' has an invalid short name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', arg: 'what', short: '?' } }),
       "invalid schema: 'a' has an invalid short name"
     ),
     $.eq(
@@ -260,6 +276,26 @@ aegis.test`Rejects Type Specific Mistakes`(() => {
     $.eq(
       schemaError({ a: { type: 'integer', allowZero: true } }),
       "invalid schema: 'a' has allowZero but is not a port"
+    )
+  );
+
+  // A bound on a type that does not read it is refused.
+  $.check`bounds need a type that supports them`(
+    $.eq(
+      schemaError({ a: { type: 'boolean', min: 1 } }),
+      "invalid schema: 'a' has min or max but the 'boolean' type does not accept bounds"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'url', max: 3 } }),
+      "invalid schema: 'a' has min or max but the 'url' type does not accept bounds"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'enum', values: ['a'], min: 0 } }),
+      "invalid schema: 'a' has min or max but the 'enum' type does not accept bounds"
+    ),
+    $.eq(
+      schemaError({ a: { type: '*', max: 1 } }),
+      "invalid schema: 'a' has min or max but the '*' type does not accept bounds"
     )
   );
 

@@ -618,8 +618,39 @@ aegis.test`Custom Types`(() => {
     $.throwsMessage(() => registerType('', {}), 'a type name must be a non-empty string'),
     $.throwsMessage(() => registerType('x y', {}), "the type name 'x y' must not contain whitespace"),
     $.throwsMessage(() => registerType('bad_shape', 3), "the 'bad_shape' type requires a definition object"),
+    $.throwsMessage(() => registerType('bad_bounds', { bounds: 'yes' }), "the bounds member of the 'bad_bounds' type must be a boolean"),
     $.throwsMessage(() => registerType('bad_coerce', { coerce: 3 }), "the coerce member of the 'bad_coerce' type must be a function"),
     $.throwsMessage(() => registerType('bad_validate', { validate: 3 }), "the validate member of the 'bad_validate' type must be a function")
+  );
+
+  // A type opts into min and max with bounds: true, then reads them itself.
+  const sized = {
+    bounds: true,
+    validate(source, { field }) {
+      return source.length < field.min
+        ? `expected at least ${field.min} characters`
+        : true;
+    },
+  };
+
+  const bounded = defineConfig(
+    { value: { type: 'sized', min: 3, max: 4, default: 'abc' } },
+    { types: { sized } }
+  ).load(isolatedOptions());
+
+  $.check`a custom type can accept and enforce bounds`(
+    $.eq(bounded.get('value'), 'abc'),
+    $.eq(
+      validationError(caught(() => bounded.set('value', 'ab'))).errors[0].message,
+      'expected at least 3 characters, received "ab"'
+    ),
+    $.throwsMessage(
+      () => defineConfig(
+        { value: { type: 'plain', min: 1 } },
+        { types: { plain: {} } }
+      ),
+      "invalid schema: 'value' has min or max but the 'plain' type does not accept bounds"
+    )
   );
 });
 
