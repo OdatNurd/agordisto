@@ -995,6 +995,12 @@ aegis.test`Schema Defaults`(() => {
     list: { type: 'array', items: 'string', default: ['a'] },
     none: { type: 'string', required: false },
     dynamic: { type: 'string', default: () => 'built' },
+    secret: { type: 'string', sensitive: true, default: 'hunter2' },
+    secretEmpty: { type: 'string', sensitive: true, default: '' },
+    secretNull: { type: 'string', sensitive: true, nullable: true, default: null },
+    secretZero: { type: 'integer', sensitive: true, default: 0 },
+    secretFalse: { type: 'boolean', sensitive: true, default: false },
+    secretDynamic: { type: 'string', sensitive: true, default: () => 'built' },
     group: { inner: { type: 'string', default: 'x' } },
   });
 
@@ -1004,6 +1010,25 @@ aegis.test`Schema Defaults`(() => {
     $.deepEquals(config.default('list'), ['a']),
     $.eq(config.default('none'), undefined),
     $.eq(config.default('dynamic'), undefined)
+  );
+
+  // A sensitive default is the redaction text, exactly as describe() shows it.
+  // Only get() shows the real value.
+  $.check`a sensitive default is redacted`(
+    $.eq(config.default('secret'), '[REDACTED]'),
+    $.eq(config.describe().find(info => info.path === 'secret').default, '[REDACTED]'),
+    $.eq(config.default('secretEmpty'), ''),
+    $.eq(config.default('secretNull'), null),
+    $.eq(config.default('secretZero'), '[REDACTED]'),
+    $.eq(config.default('secretFalse'), '[REDACTED]'),
+    $.eq(config.default('secretDynamic'), undefined),
+    $.eq(
+      defineConfig(
+        { secret: { type: 'string', sensitive: true, default: 'hunter2' } },
+        { redactionText: '***' }
+      ).default('secret'),
+      '***'
+    )
   );
 
   // A copy comes back, so the schema cannot be changed through it.
@@ -1019,7 +1044,8 @@ aegis.test`Schema Defaults`(() => {
 
   $.check`default still works after load`(
     $.eq(config.default('name'), 'demo'),
-    $.eq(config.get('name'), 'demo')
+    $.eq(config.get('name'), 'demo'),
+    $.eq(config.get('secret'), 'hunter2')
   );
 
   // A group, an unknown name and a non-string path are refused.

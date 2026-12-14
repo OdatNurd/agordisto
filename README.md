@@ -582,7 +582,52 @@ import { registerParser } from '@odatnurd/agordisto';
 import { parse } from 'smol-toml';
 
 registerParser('toml', text => parse(text));
+
+config.load({ files: ['app.toml'] });
 ```
+
+A parser that throws an error with a `line` and a `column` needs nothing else.
+`smol-toml` throws a `TomlError` with both, so a bad `app.toml` keeps the place.
+The report ends with this line:
+
+```text
+  - [file:app.toml]: cannot parse file: syntax error at line 3, column 1
+```
+
+The message of that error is not shown, because the library cannot tell what it
+holds. Throw `parserError()` instead to set the text of the reason. Use it in
+place of the parser above. This version names the format, and takes the place
+from the error that `parse()` throws:
+
+```js
+import { parserError, registerParser } from '@odatnurd/agordisto';
+import { parse } from 'smol-toml';
+
+registerParser('toml', text => {
+  try {
+    return parse(text);
+  } catch (error) {
+    throw parserError('invalid TOML', {
+      line: error.line,
+      column: error.column,
+    });
+  }
+});
+```
+
+The report ends with this line:
+
+```text
+  - [file:app.toml]: cannot parse file: invalid TOML at line 3, column 1
+```
+
+The reason that is passed to `parserError()` is shown as it is, so it must not
+contain text from the file. Add `parseErrors: 'detail'` to `defineConfig()` to
+see the original message, which can hold text from the file.
+
+A built-in format fails the same way: the report says `syntax error` and gives
+the place that the parser found. A parser that wraps another library can set
+`cause` on the error to keep the library's message for the detail mode.
 
 
 ## Environment Variables and .env
@@ -776,23 +821,76 @@ can then be logged or shown in a page without the value.
 
 ## Secrets and Redaction
 
-A field with `sensitive: true` still returns its real value from `get()`. It is
-redacted everywhere else:
+Put a secret in the environment, or in a `.env` file that is not in version
+control. A configuration file that holds a secret is easy to copy into a backup,
+a container image, a log or a bug report, and nothing in the file protects the
+value.
+
+The environment is the better place when the process manager sets it. A `.env`
+file is also a file, so it is a good place only while it stays out of version
+control and out of the image: add it to `.gitignore` and provide it at run time.
+In a container, mount the file read only, read it at startup, and pass the value
+in the `values` layer.
+
+A field with `sensitive: true` shows `[REDACTED]` everywhere a value is shown.
+`get()` is the only method on a config that returns the real value. The flag
+does not make a value in a file safe; it only keeps the value out of a report.
+Set it on every field that holds a secret.
+
+The surfaces that redact a sensitive value:
 
 | Surface | Result |
 | --- | --- |
-| `dump()` | `'[REDACTED]'` (or the configured text) |
+| `dump()` | `'[REDACTED]'` in place of the whole value |
+| `dump({ includeSource: true })` | `{ value: '[REDACTED]', source: 'env:API_KEY' }` |
+| `dump({ includeDocs: true })` | `{ value: '[REDACTED]', doc: null }` |
 | `toJSON()` | The redacted object |
-| `JSON.stringify(config)` | The redacted object |
-| `toString()` | Pretty printed redacted JSON |
-| `console.log(config)` / the inspector | The redacted object |
+| `JSON.stringify(config)` | The redacted object, also when the config is nested in another object |
+| `toString()` / `String(config)` | Pretty printed redacted JSON |
+| `console.log(config)` / `util.inspect()` | The redacted object, even with `showHidden: true` |
+| `describe()` / `default(path)` | The redaction text in place of a sensitive field's static default |
 | `ConfigValidationError` | `invalid value (value redacted)` |
+| A missing required sensitive value | `required value is missing` |
 
-An empty sensitive value (`null` or `''`) stays empty: there is nothing secret
-in it, and showing that it is unset is useful. A custom validator cannot leak a
-sensitive value, because its message is replaced with the generic one. The
-library also never includes the raw value of a sensitive field in an error
-report.
+An error for a sensitive field replaces the rule's message as well as the value,
+so a custom validator or a custom type cannot leak a secret.
+
+The surfaces that show the real value are `get(path)` for one field, `get()` for
+the whole config, and `get('group')` for a group. This is the path to an object
+that holds sensitive data:
+
+```js
+const real = config.get();           // every value, secrets included
+const json = JSON.stringify(real);   // a real JSON copy
+```
+
+The config object itself gives a redacted copy, because it is a display form.
+`loadEnv()` also returns the values that it parsed, and `process.env` holds them
+when `populateProcessEnv` copied the file.
+
+Everything else is a name, not a value. `source()` gives `env:API_KEY`, a
+warning gives the key that was not understood, and `has()` gives a yes or no. A
+field without `sensitive: true` is shown everywhere, and its error message names
+the value, as in `received "99999"`.
+
+`null` and `''` stay as they are, because there is nothing secret in them. `0`,
+`false`, a URL, an array and an object are real values, so a sensitive field
+replaces any of them as a whole.
+
+A parse error never shows text from the file. The report names the file and adds
+the line and column when the parser knows them, as in `cannot parse file: syntax
+error at line 1, column 9`. Field redaction cannot help here, because the error
+belongs to the file and not to a field. A parser that throws `parserError()`
+must keep file text out of the reason, because that reason is shown as it is;
+see [Custom file parsers](#custom-file-parsers).
+
+`parseErrors: 'detail'` in `defineConfig()` shows the raw message from the
+parser, for debugging. That text can hold the line that failed, so do not use it
+where a secret may be in a file.
+
+`[REDACTED]` is the default text.
+`defineConfig(schema, { redactionText: '***' })` changes it, and an empty text
+is refused. The flag is set on a field; there is no group flag.
 
 `dump()` takes two options for diagnostics and generated help:
 
@@ -818,10 +916,14 @@ array or a `*` object, so the result is always safe for JSON output.
 - `code` is one of `missing`, `invalid`, `unknown`, `runtime` or `parse`.
 
 A `parse` error has an empty path and names the file in `source`; a file whose
-extension has no parser is reported the same way. An `unknown` error names the
-file and the key that does not exist. A `runtime` error names a file or the
-values object that tries to set a field the program derives from its context. A
-value that resolves into a sensitive field is never shown.
+extension has no parser is reported the same way. A parse error never contains
+text from the file: the reason from `parserError()` is shown, and any other
+message is replaced with `syntax error` unless `parseErrors: 'detail'` is set.
+
+An `unknown` error names the file and the key that does not exist. A `runtime`
+error names a file or the values object that tries to set a field the program
+derives from its context. A value that resolves into a sensitive field is never
+shown.
 
 ```js
 import { ConfigValidationError } from '@odatnurd/agordisto';
@@ -851,6 +953,7 @@ import {
   registerType,
   registerParser,
   ConfigValidationError,
+  parserError,
 } from '@odatnurd/agordisto';
 ```
 
@@ -872,6 +975,9 @@ Options:
   extension.
 - `redactionText` — the text used for a redacted value. Defaults to
   `'[REDACTED]'`.
+- `parseErrors` — `'safe'` or `'detail'`. The default `'safe'` reports a parse
+  error with the position only. `'detail'` adds the parser's own message, which
+  can contain text from the file.
 
 ---
 
@@ -918,8 +1024,8 @@ A value that is missing, empty or relative is ignored, just like a relative
 `XDG_CONFIG_HOME`, and the OS default is used instead.
 
 On Windows the value must be a drive path (`C:\...`), a UNC path
-(`\\server\share\...`) or an extended-length path; a rooted path such as
-`\cfg` has no drive of its own, so it is ignored.
+(`\\server\share\...`) or an extended-length path; a rooted path such as `\cfg`
+has no drive of its own, so it is ignored.
 
 No file or folder is read or created; the code that uses the path decides
 whether to create the folder.
@@ -954,6 +1060,18 @@ parsers](#custom-file-parsers).
 ---
 
 ```javascript
+export function parserError(message, position = {}) {}
+```
+
+Build the error that a file parser throws. `message` is a short reason and must
+not contain text from the file. `position` takes `line` and `column`, both
+optional and counted from 1. The report puts them after the reason, as in
+`cannot parse file: a key is repeated at line 3, column 8`. See
+[Custom file parsers](#custom-file-parsers).
+
+---
+
+```javascript
 export class ConfigValidationError extends Error {}
 ```
 
@@ -967,10 +1085,10 @@ The aggregated error described in [Errors](#errors).
 | --- | --- |
 | `load(options?)` | Resolve every layer, coerce, validate and return the config. |
 | `childLoad(options?)` | `load()` with the host layers off: no `.env`, no command line, no environment copy. |
-| `get(path?)` | A typed value, a group object, or the whole configuration. |
+| `get(path?)` | A typed value, a group object, or the whole configuration. The result holds the real values, secrets included. |
 | `has(path)` | `true` when the path names a field or a group in the schema. |
 | `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `values`, `env:VAR`, `file:name` or `cli:--flag`. |
-| `default(path)` | The static default from the schema, or `undefined`. Works before `load()`. |
+| `default(path)` | The static default from the schema, or the redaction text for a sensitive field; `undefined` when there is none. Works before `load()`. |
 | `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. A runtime field is refused. |
 | `validate()` | Check the values that are currently resolved, including in-place changes. |
 | `dump(options?)` | A redacted plain object; optionally annotated with sources and docs. |
@@ -1023,8 +1141,11 @@ same rule that `load()` uses, because the default may produce nothing.
 `default(path)` returns the static default from the schema. It works before
 `load()`, because it reads the schema and nothing else. A dynamic default is a
 function, so there is no value to return and the result is `undefined`; use
-`get()` after `load()` for what the function produced. The result is a copy, so
-changing it does not change the schema.
+`get()` after `load()` for what the function produced.
+
+A sensitive field gives the redaction text for a default that has a value, which
+is what `describe()` shows; `''` and `null` stay as they are. The result is a
+copy, so changing it does not change the schema.
 
 `set()` validates immediately and throws a `ConfigValidationError` if the value
 is wrong. If the change breaks a dynamic default that depends on the field, the
@@ -1040,6 +1161,10 @@ A runtime field cannot be set at all; `set()` throws, even for `undefined`.
 `get()` returns the stored value and does not copy it. A change to a returned
 object or array changes the configuration, and `validate()` checks the values as
 they are at that moment.
+
+The result holds the real values, secrets included. That is the object to use
+for data, and for a JSON copy, while the config object itself is a display form
+that is safe to log. See [Secrets and Redaction](#secrets-and-redaction).
 
 `set()` shallow-copies an array and clones a `URL`, but a field of type `*`
 keeps the value that you give it. Copy a value yourself if you will change it

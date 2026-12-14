@@ -3,8 +3,12 @@ import { aegis, $ } from '@axel669/aegis';
 import {
   ConfigValidationError,
   defineConfig,
+  parserError,
   registerParser,
 } from '../lib/index.js';
+// A second copy of the error module, like a bundle and a host each having their
+// own copy of the package.
+import { parserError as parserErrorFromCopy } from '../lib/errors.js?second-copy';
 import { caught, validationError } from './aegis_setup.js';
 import { isolatedOptions, removeDir, tempDir, writeFile } from './helpers.js';
 
@@ -65,6 +69,17 @@ writeFile(dir, 'custom.toml', 'name = toml\n');
 writeFile(dir, 'value.ini', 'name=ini\n');
 writeFile(dir, 'noext', '{}');
 
+// A yaml file that fails to parse and holds something secret on the line that
+// the yaml message would quote.
+writeFile(dir, 'secret.yaml', 'apiKey: hunter2\n  nested: yes\n');
+writeFile(dir, 'value.explode', 'name=explode\n');
+writeFile(dir, 'value.refuse', 'name=refuse\n');
+writeFile(dir, 'value.bare', 'name=bare\n');
+writeFile(dir, 'value.column', 'name=column\n');
+writeFile(dir, 'value.line', 'name=line\n');
+writeFile(dir, 'value.odd', 'name=odd\n');
+writeFile(dir, 'value.second', 'name=second\n');
+
 
 /* A tiny parser for the custom format tests; the point is that a format can be
  * added without touching the library. */
@@ -73,6 +88,50 @@ const parseKeyValue = text => ({
 });
 
 registerParser('toml', parseKeyValue);
+
+
+/* Parsers that fail in the three ways that a report has to handle: a plain
+ * error with a place, a stated reason with a place, and a stated reason
+ * alone. */
+const parseExplode = () => {
+  const error = new Error('parser broke near hunter2');
+  error.line = 3;
+  error.column = 7;
+  throw error;
+};
+
+const parseRefuse = () => {
+  throw parserError('duplicate key', { line: 2, column: 4 });
+};
+
+const parseBare = () => {
+  throw parserError('the file is empty in a way that is not allowed');
+};
+
+const parseColumn = () => {
+  throw parserError('bad byte', { column: 6 });
+};
+
+const parseLine = () => {
+  throw parserError('short file', { line: 5 });
+};
+
+const parseOdd = () => {
+  // A parser is free to throw something that is not an Error at all.
+  throw 'not an error';
+};
+
+const parseSecond = () => {
+  throw parserErrorFromCopy('duplicate key', { line: 2, column: 4 });
+};
+
+registerParser('explode', parseExplode);
+registerParser('refuse', parseRefuse);
+registerParser('bare', parseBare);
+registerParser('column', parseColumn);
+registerParser('line', parseLine);
+registerParser('odd', parseOdd);
+registerParser('second', parseSecond);
 
 
 /******************************************************************************/
@@ -299,6 +358,129 @@ aegis.test`Custom Parsers`(() => {
     $.throwsMessage(() => registerParser('', parseKeyValue), 'a parser extension must not be empty'),
     $.throwsMessage(() => registerParser('.x', 3), "the parser for '.x' must be a function"),
     $.throwsMessage(() => registerParser(3, parseKeyValue), 'a parser extension must be a string')
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* A file that fails to parse, whatever parser reads it. The report names the
+ * file and the place, and never copies the line that failed. */
+aegis.test`Parse Errors`(() => {
+  // The yaml message quotes the line, which here holds a secret.
+  const yaml = failure({ files: ['secret.yaml'] });
+
+  $.check`a yaml error shows the place and no file text`(
+    $.eq(yaml.errors[0].code, 'parse'),
+    $.eq(yaml.errors[0].source, 'file:secret.yaml'),
+    $.eq(yaml.errors[0].message, 'cannot parse file: syntax error at line 1, column 9'),
+    $.eq(yaml.errors[0].message.includes('hunter2'), false)
+  );
+
+  // JSON5 names the place in its own way and gets the same report.
+  const json = failure({ files: ['bad.json5'] });
+
+  $.check`a json5 error shows the place and no file text`(
+    $.eq(json.errors[0].message, 'cannot parse file: syntax error at line 1, column 9')
+  );
+
+  // An error from a custom parser is not trusted either, but its place is used.
+  const custom = failure({ files: ['value.explode'] });
+
+  $.check`a custom parser error shows its place and not its message`(
+    $.eq(custom.errors[0].message, 'cannot parse file: syntax error at line 3, column 7')
+  );
+
+  // A parser that states a reason has it shown, because it promised that the
+  // message holds no file text.
+  const stated = failure({ files: ['value.refuse'] });
+
+  $.check`a parser error shows the reason that the parser states`(
+    $.eq(stated.errors[0].message, 'cannot parse file: duplicate key at line 2, column 4')
+  );
+
+  // The mark on the error works when a second copy of the package builds it.
+  const second = failure({ files: ['value.second'] });
+
+  $.check`a parser error from another copy keeps its reason`(
+    $.eq(second.errors[0].message, 'cannot parse file: duplicate key at line 2, column 4')
+  );
+
+  // Without a place, the reason stands alone.
+  const bare = failure({ files: ['value.bare'] });
+
+  $.check`a parser error without a place is the reason`(
+    $.eq(bare.errors[0].message, 'cannot parse file: the file is empty in a way that is not allowed')
+  );
+
+  // A place needs only one of its two parts.
+  const column = failure({ files: ['value.column'] });
+  const line = failure({ files: ['value.line'] });
+
+  $.check`a line or a column can stand alone`(
+    $.eq(column.errors[0].message, 'cannot parse file: bad byte at column 6'),
+    $.eq(line.errors[0].message, 'cannot parse file: short file at line 5')
+  );
+
+  // Something that is not an Error is still safe to report.
+  const odd = failure({ files: ['value.odd'] });
+
+  $.check`a value that is not an Error is a syntax error`(
+    $.eq(odd.errors[0].message, 'cannot parse file: syntax error')
+  );
+
+  // Detail mode shows the message from the parser, for debugging.
+  const detail = validationError(caught(() => defineConfig(schema, { parseErrors: 'detail' })
+    .load(isolatedOptions({ cwd: dir, files: ['value.explode'] }))));
+
+  $.check`detail mode shows the parser message`(
+    $.eq(detail.errors[0].message.includes('parser broke near hunter2'), true)
+  );
+
+  // A built-in parser keeps its own message for that mode too.
+  const detailYaml = validationError(caught(() => defineConfig(schema, { parseErrors: 'detail' })
+    .load(isolatedOptions({ cwd: dir, files: ['secret.yaml'] }))));
+
+  $.check`detail mode shows the built-in parser message`(
+    $.eq(detailYaml.errors[0].message.includes('Nested mappings'), true),
+    $.eq(detailYaml.errors[0].message.endsWith('\n'), false)
+  );
+
+  // Any other mode is refused.
+  $.check`an unknown parse error mode is refused`(
+    $.throwsMessage(
+      () => defineConfig(schema, { parseErrors: 'loud' }),
+      'parseErrors must be one of: safe, detail'
+    )
+  );
+
+  // The error is a normal Error, so a parser can build it and throw it.
+  $.check`a parser error is an Error with a name`(
+    $.instanceof(parserError('nope'), Error),
+    $.eq(parserError('nope').name, 'ParserError'),
+    $.eq(parserError('nope').message, 'nope')
+  );
+
+  // A place must be a whole number of one or more, and only these two keys.
+  $.check`a bad parser error place is refused`(
+    $.throwsMessage(
+      () => parserError('nope', { line: 0 }),
+      'a parser error line must be a whole number of 1 or more'
+    ),
+    $.throwsMessage(
+      () => parserError('nope', { column: 1.5 }),
+      'a parser error column must be a whole number of 1 or more'
+    ),
+    $.throwsMessage(
+      () => parserError('nope', { col: 2 }),
+      "unknown parser error position option 'col'"
+    ),
+    $.throwsMessage(() => parserError(''), 'a parser error message must be a non-empty string'),
+    $.throwsMessage(
+      () => parserError('two\nlines'),
+      'a parser error message must not contain a newline'
+    )
   );
 });
 

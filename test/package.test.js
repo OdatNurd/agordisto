@@ -168,7 +168,7 @@ aegis.test`Scripts`(() => {
 aegis.test`Public Exports`(() => {
   const names = Object.keys(agordisto).sort();
 
-  // The index exports the seven documented names.
+  // The index exports the eight documented names.
   $.check`the public surface is exactly the documented exports`(
     $.deepEquals(names, [
       'ConfigValidationError',
@@ -176,6 +176,7 @@ aegis.test`Public Exports`(() => {
       'formatDuration',
       'getOsConfigDir',
       'loadEnv',
+      'parserError',
       'registerParser',
       'registerType',
     ])
