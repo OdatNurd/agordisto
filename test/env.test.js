@@ -264,7 +264,7 @@ aegis.test`Config Integration`(() => {
   const populated = {};
   const withPopulate = load({ envFiles: '.env', env: populated });
 
-  // The values are copied into the given env by default.
+  // By default the file values are copied into the environment.
   $.check`the files are mirrored into the environment by default`(
     $.eq(populated.VALUE, 'from-dotenv'),
     $.eq(withPopulate.get('value'), 'from-dotenv')
@@ -277,8 +277,8 @@ aegis.test`Config Integration`(() => {
     populateProcessEnv: false,
   });
 
-  // populateProcessEnv: false copies nothing.
-  $.check`mirroring can be turned off`(
+  // populateProcessEnv: false leaves the environment alone.
+  $.check`mirroring can be turned off for one load`(
     $.eq(Object.hasOwn(quiet, 'VALUE'), false),
     $.eq(withoutPopulate.get('value'), 'from-dotenv')
   );

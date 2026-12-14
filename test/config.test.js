@@ -17,6 +17,8 @@ writeFile(dir, 'app.json5', "{ value: 'file', baseDir: '/from-file' }");
 writeFile(dir, 'runtime.json5', "{ configDir: '/from-file' }");
 writeFile(dir, 'nested.json5', "{ app: { configDir: '/from-file' } }");
 writeFile(dir, '.env', 'APP_VALUE=dotenv\n');
+writeFile(dir, 'app.data', "{ value: 'file' }");
+writeFile(dir, 'wrong.json', 'value: yaml\n');
 
 
 const schema = {
@@ -816,6 +818,320 @@ aegis.test`Accessors`(() => {
     $.deepEquals(empty.get(), {}),
     $.deepEquals(empty.dump(), {}),
     $.deepEquals(empty.describe(), [])
+  );
+});
+
+
+/* Values supplied in the load call sit above the files. */
+aegis.test`Values Layer`(() => {
+  // A value is used and its provenance is recorded.
+  const supplied = load({ values: { value: 'values' } });
+
+  $.check`a value comes from the load call`(
+    $.eq(supplied.get('value'), 'values'),
+    $.eq(supplied.source('value'), 'values')
+  );
+
+  // The layer order is file, values, environment, command line, set().
+  $.check`values beat a file and lose to the layers above`(
+    $.eq(load({ files: ['app.json5'], values: { value: 'values' } }).get('value'), 'values'),
+    $.eq(load({ values: { value: 'values' }, env: { APP_VALUE: 'env' } }).get('value'), 'env'),
+    $.eq(load({ values: { value: 'values' }, argv: ['--value', 'cli'] }).get('value'), 'cli')
+  );
+
+  const setLater = load({ values: { value: 'values' } });
+  setLater.set('value', 'set');
+
+  // set() wins, and removing the override falls back to the value again.
+  $.check`set and undefined work with the values layer`(
+    $.eq(setLater.get('value'), 'set'),
+    $.eq(setLater.set('value', undefined).get('value'), 'values'),
+    $.eq(setLater.source('value'), 'values')
+  );
+
+  // Nested objects name groups, and a value can feed a dynamic default.
+  const nested = load({ values: { baseDir: '/from-values' } });
+
+  $.check`values walk groups and feed dynamic defaults`(
+    $.eq(nested.get('value'), 'default'),
+    $.eq(nested.get('baseDir'), '/from-values'),
+    $.eq(nested.get('configDir'), '/from-values/conf'),
+    $.eq(nested.get('storageFile'), '/from-values/conf/storage.json')
+  );
+
+  const grouped = defineConfig({
+    app: {
+      name: { type: 'string', default: 'demo' },
+      port: { type: 'port', default: 3000 },
+    },
+  }).load(isolatedOptions({ values: { app: { name: 'from-values' } } }));
+
+  $.check`a nested object sets a group`(
+    $.deepEquals(grouped.get('app'), { name: 'from-values', port: 3000 }),
+    $.eq(grouped.source('app.name'), 'values')
+  );
+
+  // An unknown key is reported against the values layer, and strict applies.
+  const unknown = caught(() => load({ values: { nope: 1 } }));
+
+  $.check`an unknown key in values is reported`(
+    $.instanceof(unknown, ConfigValidationError),
+    $.eq(unknown.errors[0].path, 'nope'),
+    $.eq(unknown.errors[0].source, 'values'),
+    $.eq(unknown.errors[0].code, 'unknown'),
+    $.eq(unknown.errors[0].message, 'unknown key')
+  );
+
+  const warnings = [];
+  const warned = load({
+    values: { nope: 1 },
+    strict: 'warn',
+    onWarn: message => warnings.push(message),
+  });
+
+  $.check`warn mode names the values layer`(
+    $.eq(warned.get('value'), 'default'),
+    $.deepEquals(warnings, ["unknown configuration key 'nope' in the load values"])
+  );
+
+  // The option has to be an object, like every other layer.
+  $.check`a bad values option is refused`(
+    $.throwsMessage(() => load({ values: [] }), 'values must be an object'),
+    $.throwsMessage(() => load({ values: 'x' }), 'values must be an object'),
+    $.throwsMessage(() => load({ values: null }), 'values must be an object')
+  );
+
+  // A runtime field cannot be set from the values layer either.
+  const runtime = caught(() => defineConfig({
+    base: { type: 'string', default: 'x' },
+    derived: { type: 'string', runtime: true, default: ({ get }) => get('base') },
+  }).load(isolatedOptions({ values: { derived: 'no' } })));
+
+  $.check`a runtime field is refused from values`(
+    $.instanceof(runtime, ConfigValidationError),
+    $.eq(runtime.errors[0].code, 'runtime'),
+    $.eq(runtime.errors[0].message, 'a runtime field cannot be set from the load values')
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* A file entry can name the parser, whatever the extension says. */
+aegis.test`File Format`(() => {
+  // The named format is used and the source keeps the real filename.
+  const named = load({ files: [{ path: 'app.data', format: 'json5' }] });
+
+  $.check`a named format is used`(
+    $.eq(named.get('value'), 'file'),
+    $.eq(named.source('value'), 'file:app.data')
+  );
+
+  // The format wins over the extension, in both directions.
+  const yaml = load({ files: [{ path: 'wrong.json', format: 'yaml' }] });
+
+  $.check`a format wins over the extension`(
+    $.eq(yaml.get('value'), 'yaml'),
+    $.eq(load({ files: [{ path: 'app.data', format: 'JSON5' }] }).get('value'), 'file')
+  );
+
+  // Without a format, the extension still decides.
+  const byExtension = caught(() => load({ files: [{ path: 'wrong.json' }] }));
+
+  $.check`the extension is still used without a format`(
+    $.instanceof(byExtension, ConfigValidationError),
+    $.eq(byExtension.errors[0].code, 'parse'),
+    $.eq(byExtension.errors[0].source, 'file:wrong.json')
+  );
+
+  // A format that no parser handles names the format.
+  const unknownFormat = caught(() => load({ files: [{ path: 'app.data', format: 'nope' }] }));
+
+  $.check`an unknown format is a parse error`(
+    $.instanceof(unknownFormat, ConfigValidationError),
+    $.eq(unknownFormat.errors[0].code, 'parse'),
+    $.eq(unknownFormat.errors[0].source, 'file:app.data'),
+    $.eq(
+      unknownFormat.errors[0].message,
+      "cannot parse file: no parser is registered for the 'nope' format"
+    )
+  );
+
+  const noParser = caught(() => load({ files: [{ path: 'app.data' }] }));
+
+  $.check`an unknown extension is a parse error`(
+    $.eq(
+      noParser.errors[0].message,
+      "cannot parse file: no parser is registered for the '.data' extension"
+    )
+  );
+
+  // The format has to be a non-empty string, and the message names the file.
+  $.check`a bad format is refused`(
+    $.throwsMessage(
+      () => load({ files: [{ path: 'app.data', format: 3 }] }),
+      "the format for 'app.data' must be a string"
+    ),
+    $.throwsMessage(
+      () => load({ files: [{ path: 'app.data', format: '' }] }),
+      "the format for 'app.data' must be a non-empty string"
+    ),
+    $.throwsMessage(
+      () => load({ files: [{ path: 'app.data', format: '  ' }] }),
+      "the format for 'app.data' must be a non-empty string"
+    )
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* default() returns the schema default and nothing else. */
+aegis.test`Schema Defaults`(() => {
+  const config = defineConfig({
+    name: { type: 'string', default: 'demo' },
+    list: { type: 'array', items: 'string', default: ['a'] },
+    none: { type: 'string', required: false },
+    dynamic: { type: 'string', default: () => 'built' },
+    group: { inner: { type: 'string', default: 'x' } },
+  });
+
+  // The static default is readable before load, and an absent one is undefined.
+  $.check`default returns the static default`(
+    $.eq(config.default('name'), 'demo'),
+    $.deepEquals(config.default('list'), ['a']),
+    $.eq(config.default('none'), undefined),
+    $.eq(config.default('dynamic'), undefined)
+  );
+
+  // A copy comes back, so the schema cannot be changed through it.
+  const list = config.default('list');
+  list.push('b');
+
+  $.check`default returns a copy`(
+    $.deepEquals(config.default('list'), ['a'])
+  );
+
+  // It works after a load, and still reads the schema.
+  config.load(isolatedOptions());
+
+  $.check`default still works after load`(
+    $.eq(config.default('name'), 'demo'),
+    $.eq(config.get('name'), 'demo')
+  );
+
+  // A group, an unknown name and a non-string path are refused.
+  $.check`default refuses paths that are not fields`(
+    $.throwsMessage(() => config.default('group'), "'group' is a group; use a field path"),
+    $.throwsMessage(() => config.default('nope'), "no configuration field named 'nope'"),
+    $.throwsMessage(() => config.default(3), 'a field path must be a non-empty string')
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* childLoad() is load() with the choices for a package in a host process. */
+aegis.test`Child Load`(() => {
+  // The host .env file and the host command line are ignored. The .env file in
+  // this folder would give "dotenv", and the argument would give "cli".
+  const child = defineConfig(schema).childLoad({
+    cwd: dir,
+    env: {},
+    argv: ['--value', 'cli'],
+  });
+
+  $.check`the host .env and command line are ignored`(
+    $.eq(child.get('value'), 'default'),
+    $.eq(child.source('value'), 'default')
+  );
+
+  // The file that the child names is still read.
+  const withFile = defineConfig(schema).childLoad({
+    cwd: dir,
+    files: ['app.json5'],
+    env: {},
+  });
+
+  $.check`the child file is still read`(
+    $.eq(withFile.get('value'), 'file'),
+    $.eq(withFile.source('value'), 'file:app.json5')
+  );
+
+  // An env file that the child names is read, but its values are not copied
+  // into the target environment.
+  const target = {};
+  const quiet = defineConfig(schema).childLoad({
+    cwd: dir,
+    envFiles: ['.env'],
+    env: target,
+  });
+
+  $.check`the target environment is left alone`(
+    $.eq(quiet.get('value'), 'dotenv'),
+    $.deepEquals(target, {})
+  );
+
+  // An option that holds undefined keeps the child default rather than turning
+  // the host layer back on.
+  const guardedTarget = {};
+  const guarded = defineConfig(schema).childLoad({
+    cwd: dir,
+    envFiles: ['.env'],
+    env: guardedTarget,
+    populateProcessEnv: undefined,
+  });
+
+  const guardedEnvFiles = defineConfig(schema).childLoad({
+    cwd: dir,
+    envFiles: undefined,
+    env: {},
+  });
+
+  $.check`an undefined option keeps the child default`(
+    $.eq(guarded.get('value'), 'dotenv'),
+    $.deepEquals(guardedTarget, {}),
+    $.eq(guardedEnvFiles.get('value'), 'default')
+  );
+
+  // Any option that the caller gives wins over the child default.
+  const loud = defineConfig(schema).childLoad({
+    cwd: dir,
+    env: {},
+    argv: ['--value', 'cli'],
+    parseCli: true,
+  });
+
+  $.check`a caller can turn the command line back on`(
+    $.eq(loud.get('value'), 'cli'),
+    $.eq(loud.source('value'), 'cli:--value')
+  );
+
+  const copied = {};
+  const copying = defineConfig(schema).childLoad({
+    cwd: dir,
+    envFiles: ['.env'],
+    env: copied,
+    populateProcessEnv: true,
+  });
+
+  $.check`a caller can turn the copy back on`(
+    $.eq(copying.get('value'), 'dotenv'),
+    $.deepEquals(copied, { APP_VALUE: 'dotenv' })
+  );
+
+  // It takes no options at all, and the options are checked like load options.
+  const bare = defineConfig({
+    value: { type: 'string', default: 'x' },
+  }).childLoad();
+
+  $.check`the options are checked like load options`(
+    $.eq(bare.get('value'), 'x'),
+    $.throwsMessage(() => bare.childLoad('x'), 'childLoad options must be an object'),
+    $.throwsMessage(() => bare.childLoad({ nope: 1 }), "unknown childLoad option 'nope'")
   );
 });
 

@@ -142,12 +142,13 @@ from lowest to highest, is:
    higher layer supplied a value.
 3. **Configuration files** — parsed in the order given to `files`; a later file
    replaces an earlier one key by key.
-4. **`.env` files** — parsed in the order given to `envFiles`; a later file
+4. **Caller values** — the `values` object passed to `load()`.
+5. **`.env` files** — parsed in the order given to `envFiles`; a later file
    replaces an earlier one.
-5. **The process environment** — a real shell export or a Docker `-e` value
+6. **The process environment** — a real shell export or a Docker `-e` value
    beats a `.env` file, always.
-6. **Command line arguments** — parsed from `argv`.
-7. **Programmatic overrides** — `set()` calls made after `load()`.
+7. **Command line arguments** — parsed from `argv`.
+8. **Programmatic overrides** — `set()` calls made after `load()`.
 
 Every resolved leaf records where it came from, and `source()` reports it:
 
@@ -155,14 +156,17 @@ Every resolved leaf records where it came from, and `source()` reports it:
 config.source('port');          // 'env:PORT'
 config.source('storageFile');   // 'dynamic'
 config.source('name');          // 'file:app.json5'
+config.source('region');        // 'values'
 config.source('logging.level'); // 'default'
 config.source('verbose');       // 'cli:--verbose'
 ```
 
 > ℹ️ **Info**
 > The `.env` file is loaded automatically by `load()` unless `envFiles` is
-> `false`. The values are also written into the process environment by default,
-> so a third-party SDK sees the same variables.
+> `false`. Its values are used by this config and, by default, copied into
+> `process.env` so that a third-party SDK can read them. Pass
+> `populateProcessEnv: false` to keep the environment unchanged. A variable that
+> already exists is never overwritten.
 
 > A key that was already in the environment before the call is never overwritten;
 > see [Environment Variables and .env](#environment-variables-and-env).
@@ -328,6 +332,11 @@ created, so a schema can use them directly.
 | `integer` | `number` | A whole number. `"3.5"` fails rather than being truncated. `min` / `max` check the value. |
 | `port` | `number` | An integer from 1 to 65535, or 0 through 65535 with `allowZero`. `min` / `max` narrow that range. |
 | `url` | `URL` | A native `URL` instance. Strings are parsed from any layer. |
+| `duration` | `number` | Milliseconds, as an exact whole number. A string names its unit: `500ms`, `30s`, `5m`, `2h`, `3d`, and grouped forms such as `1h30m` or `3d4h`. A bare number is milliseconds. `min` / `max` are in milliseconds. `formatDuration()` writes the value back as text. |
+| `ip` | `string` | An IPv4 or IPv6 address. |
+| `netmask` | `string` | An IPv4 dotted quad mask, stored as one. `24` and `/24` are accepted and become `255.255.255.0`. |
+| `cidr` | `{ address, prefix }` | A network, IPv4 or IPv6. `172.16.1.0/24` becomes `{ address: '172.16.1.0', prefix: 24 }`. |
+| `email` | `{ address, name }` | `name` is `null` for a bare address. `Jane <jane@example.com>` fills both. |
 | `enum` | `string` or `number` | A value from `values`. A numeric value can arrive as a string. |
 | `array` | `Array` | `items` names the element type; `min`/`max` check the length. |
 | `*` | anything | Accepts any value that is not `undefined`. |
@@ -341,7 +350,9 @@ an `integer` field fails, and so does a `true` written as a string.
 
 The exceptions are the types where a string has one obvious meaning: `url`
 parses a string from any layer, and `enum` accepts the string form of a number
-from the environment or the command line.
+from the environment or the command line. `duration`, `netmask`, `cidr` and
+`email` also read a string from any layer, because their string form has one
+meaning.
 
 An array in an environment variable can be:
 
@@ -362,6 +373,66 @@ Each element is checked against `items`. A bad element names its position and
 shows the element: `at index 1: expected an integer, received "x"`. An item type
 is applied without field options, so `items: 'enum'` is rejected; an enum needs
 its own `values`. Use a custom item type for anything richer.
+
+### Durations, networks and email
+
+A duration string needs a unit on every part. `"30"` fails; write `"30s"`. The
+stored value is a whole number of milliseconds, and a fractional unit is
+rounded, so `"1.5h"` is `5400000`. A number is taken as milliseconds, and a
+negative value fails. The bounds are milliseconds:
+
+```js
+{ type: 'duration', min: 5000, max: 600000 }  // 5 seconds to 10 minutes
+```
+
+The stored number is exact up to `Number.MAX_SAFE_INTEGER`, which is
+9,007,199,254,740,991 milliseconds, or about 285,000 years. A larger value
+fails, because past that point a JavaScript number cannot hold every whole
+number. Values below that point are exact, so no precision is lost in the
+range that a timeout or an interval can use.
+
+To show the value, call `formatDuration()`. It is the inverse of the reader:
+
+```js
+import { formatDuration } from '@odatnurd/agordisto';
+
+formatDuration(5400000);  // '1h30m'
+formatDuration(1500);     // '1s500ms'
+formatDuration(0);        // '0ms'
+```
+
+The largest unit comes first and a part with a count of zero is left out, so a
+value that was written as `"90m"` is shown as `'1h30m'`. Every text that it
+returns is read back as the same number of milliseconds. It throws a `TypeError`
+for anything that is not a whole number of milliseconds, zero or more.
+
+To work in seconds, divide by 1000: `config.get('timeout') / 1000`. The stored
+unit is milliseconds because that is what the timers take, and because a large
+value in seconds loses precision when it is divided.
+
+An `ip` field accepts what the platform's `isIP()` accepts: an IPv4 or IPv6
+address.
+
+A `netmask` field is IPv4 only: it accepts a dotted quad, or a prefix length as
+`24` or `/24`, and always stores the dotted quad form. A mask whose bits are not
+a run of ones and then zeroes, such as `255.0.255.0`, is refused. IPv6 has no
+dotted quad mask, so an IPv6 prefix is a plain number from 0 to 128; keep it in
+an `integer` field, or use `cidr` when it belongs with an address.
+
+A `cidr` field holds a network: an address and a prefix length. The text form is
+`172.16.1.0/24`, which becomes `{ address: '172.16.1.0', prefix: 24 }`. A JSON
+file can write the object form, and the prefix is a number there. IPv4 takes a
+prefix up to 32 and IPv6 up to 128. The address does not have to be the network
+address, so `10.0.0.5/24` is a host address with its prefix. A text without the
+slash, an address that is not one, and a prefix that is too long are refused.
+Use `netmask` for a mask on its own.
+
+An `email` field accepts `user@example.com` or `Name <user@example.com>`. The
+stored value is `{ address, name }`, with `name: null` for a bare address. A
+quoted name such as `"Doe, Jane" <jane@example.com>` keeps the comma. The check
+is practical, not the full RFC grammar: it needs one `@`, no spaces, a dot in
+the domain, and no part that starts or ends with a dot.
+
 
 ### Custom types
 
@@ -447,6 +518,19 @@ The function runs once per `load()`, before any file is read. Its `context` is
 the object that a dynamic default receives, so a filename can use a runtime
 value, but not a field value.
 
+An entry can name the parser with `format`. The key is optional. Without it, the
+parser for the file extension reads the file, as before. The name is matched
+like an extension (`json5`, `.JSON5`), and it wins over the extension:
+
+```js
+config.load({
+  files: [{ path: 'settings.conf', format: 'yaml' }],
+});
+```
+
+A format that no parser handles is a `parse` error for that file, and a format
+that is not a non-empty string is refused before any file is read.
+
 A missing required file throws an error that names the file. A non-empty file
 with an unknown extension is a `parse` error for that file, collected with the
 other problems in one `ConfigValidationError`, because there is no way to guess
@@ -510,10 +594,15 @@ The `.env` file is loaded automatically by `load()` unless `envFiles` is
 ```js
 config.load({
   envFiles: ['.env', '.env.local'],  // later files win
-  populateProcessEnv: true,          // the default
   cwd: process.cwd(),
 });
 ```
+
+By default the values are also copied into the target environment, which is
+`process.env`, so that another library in the same process can read them. Set
+`populateProcessEnv: false` to keep the environment unchanged. A bundle that
+runs in a host process should do this; see [Using agordisto in a Host
+Application](#using-agordisto-in-a-host-application).
 
 `envFiles` takes filenames or `{ path, required }` entries, so one file can be
 required while the others stay optional:
@@ -622,6 +711,69 @@ command line) is reported as a missing value rather than being sent to the type
 system as the boolean `true`.
 
 
+## Using agordisto in a Host Application
+
+A bundle, plugin or other package can load its own configuration while it runs
+inside a host application. Such a package shares the host process. It should
+name the layers that it owns instead of taking every default:
+
+```js
+config.load({
+  files: ['bundle.json5'],
+  cwd: import.meta.dirname,
+  envFiles: false,   // do not read the host .env
+  parseCli: false,   // do not read the host command line
+});
+```
+
+`childLoad()` is `load()` with the three host settings already made: no `.env`
+file, nothing from the command line, and no copy into the host environment. The
+package still names its own file, and any option that it gives wins:
+
+```js
+config.childLoad({
+  files: ['bundle.json5'],
+  cwd: import.meta.dirname,
+});
+```
+
+With no options, `childLoad()` is `load()` with `envFiles: false`,
+`parseCli: false` and `populateProcessEnv: false`.
+
+For a `load()` call, each of these points needs a decision:
+
+- `cwd` defaults to `process.cwd()`, which is the host folder. A relative file
+  name in a package then reads a file in the host folder, not in the package.
+  Set `cwd` to the package folder for relative names.
+- `envFiles` defaults to `.env`, resolved against `cwd`. In a host process, that
+  file belongs to the host, and its values become part of the package
+  configuration. `load()` needs `envFiles: false` unless the package has its own
+  file; then name it and set `cwd` to the package folder.
+- `env` defaults to `process.env`, and every field with an `env` name takes its
+  value from there. This is true even when `envFiles` is `false`: the host
+  variables are still read, and so are the values that another package copied
+  into the environment. Pass `env: {}` as well as `envFiles: false` to read no
+  environment at all.
+- `argv` defaults to the host command line. A host flag that has the same name
+  as a field's `arg` sets that field. `load()` needs `parseCli: false` unless
+  the package owns the command line.
+- `load()` copies `.env` values into the target environment, which is
+  `process.env` by default. A package shares that object with the host and with
+  other packages. `load()` needs `populateProcessEnv: false` when the package
+  reads its own env file and must not change the host environment. With
+  `envFiles: false` there is nothing to copy. `loadEnv()` has no such switch, so
+  call it only when the package means to set host variables; it writes to
+  `process.env`, and does not replace a variable that was already set.
+- `registerType()` and `registerParser()` are process wide. A name that is
+  already registered, including a built-in name, is refused, so one package
+  cannot replace a type or parser for another. Prefer the `types` and `parsers`
+  options of `defineConfig()` for a name that only this package uses.
+
+An error in `load()` is thrown to the package, so the host decides whether the
+package can continue. Mark secret fields `sensitive: true`; the package config
+can then be logged or shown in a page without the value.
+
+
 ## Secrets and Redaction
 
 A field with `sensitive: true` still returns its real value from `get()`. It is
@@ -667,9 +819,9 @@ array or a `*` object, so the result is always safe for JSON output.
 
 A `parse` error has an empty path and names the file in `source`; a file whose
 extension has no parser is reported the same way. An `unknown` error names the
-file and the key that does not exist. A `runtime` error names a file that tries
-to set a field the program derives from its context. A value that resolves into
-a sensitive field is never shown.
+file and the key that does not exist. A `runtime` error names a file or the
+values object that tries to set a field the program derives from its context. A
+value that resolves into a sensitive field is never shown.
 
 ```js
 import { ConfigValidationError } from '@odatnurd/agordisto';
@@ -695,6 +847,7 @@ import {
   defineConfig,
   loadEnv,
   getOsConfigDir,
+  formatDuration,
   registerType,
   registerParser,
   ConfigValidationError,
@@ -774,6 +927,16 @@ whether to create the folder.
 ---
 
 ```javascript
+export function formatDuration(milliseconds) {}
+```
+
+Turn a stored duration back into text such as `'1h30m'`. The argument is a whole
+number of milliseconds, zero or more, and any other value throws a `TypeError`.
+See [Durations, networks and email](#durations-networks-and-email).
+
+---
+
+```javascript
 export function registerType(name, definition) {}
 ```
 
@@ -803,9 +966,11 @@ The aggregated error described in [Errors](#errors).
 | Method | Behavior |
 | --- | --- |
 | `load(options?)` | Resolve every layer, coerce, validate and return the config. |
+| `childLoad(options?)` | `load()` with the host layers off: no `.env`, no command line, no environment copy. |
 | `get(path?)` | A typed value, a group object, or the whole configuration. |
 | `has(path)` | `true` when the path names a field or a group in the schema. |
-| `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `env:VAR`, `file:name` or `cli:--flag`. |
+| `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `values`, `env:VAR`, `file:name` or `cli:--flag`. |
+| `default(path)` | The static default from the schema, or `undefined`. Works before `load()`. |
 | `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. A runtime field is refused. |
 | `validate()` | Check the values that are currently resolved, including in-place changes. |
 | `dump(options?)` | A redacted plain object; optionally annotated with sources and docs. |
@@ -819,9 +984,10 @@ The aggregated error described in [Errors](#errors).
 | --- | --- | --- |
 | `context` | `{}` | Runtime values for dynamic defaults. |
 | `cwd` | `process.cwd()` | Base for relative file and `.env` names. |
-| `files` | `[]` | Configuration files, `{ path, required }` entries, or functions that return either. |
+| `files` | `[]` | Configuration files, `{ path, required, format }` entries, or functions that return either. |
+| `values` | `{}` | A plain object of values. It sits above the files and below the environment. |
 | `envFiles` | `'.env'` | `.env` files, or `{ path, required }` entries; `false` turns this off. |
-| `populateProcessEnv` | `true` | Mirror `.env` values into the target environment. |
+| `populateProcessEnv` | `true` | Copy `.env` values into the target environment. Set to `false` to leave it unchanged. |
 | `env` | `process.env` | The environment object to read (and mirror into). |
 | `argv` | `process.argv.slice(2)` | The arguments to parse. |
 | `parseCli` | `true` | Set to `false` to ignore the command line. |
@@ -853,6 +1019,12 @@ default has `dynamic: true` and `default: null`; the function itself is not
 exposed. A runtime field has `runtime: true`, and every other field has
 `runtime: false`. A field with a dynamic default reports `required` from the
 same rule that `load()` uses, because the default may produce nothing.
+
+`default(path)` returns the static default from the schema. It works before
+`load()`, because it reads the schema and nothing else. A dynamic default is a
+function, so there is no value to return and the result is `undefined`; use
+`get()` after `load()` for what the function produced. The result is a copy, so
+changing it does not change the schema.
 
 `set()` validates immediately and throws a `ConfigValidationError` if the value
 is wrong. If the change breaks a dynamic default that depends on the field, the

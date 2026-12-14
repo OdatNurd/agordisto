@@ -168,11 +168,12 @@ aegis.test`Scripts`(() => {
 aegis.test`Public Exports`(() => {
   const names = Object.keys(agordisto).sort();
 
-  // The index exports the six documented names.
+  // The index exports the seven documented names.
   $.check`the public surface is exactly the documented exports`(
     $.deepEquals(names, [
       'ConfigValidationError',
       'defineConfig',
+      'formatDuration',
       'getOsConfigDir',
       'loadEnv',
       'registerParser',
@@ -188,6 +189,7 @@ aegis.test`Public Exports`(() => {
   // Each export is callable.
   $.check`the factories and helpers are functions`(
     $.eq(typeof agordisto.defineConfig, 'function'),
+    $.eq(typeof agordisto.formatDuration, 'function'),
     $.eq(typeof agordisto.loadEnv, 'function'),
     $.eq(typeof agordisto.getOsConfigDir, 'function'),
     $.eq(typeof agordisto.registerType, 'function'),

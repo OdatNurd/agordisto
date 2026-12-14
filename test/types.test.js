@@ -1,6 +1,6 @@
 import { aegis, $ } from '@axel669/aegis';
 
-import { ConfigValidationError, defineConfig, registerType } from '../lib/index.js';
+import { ConfigValidationError, defineConfig, formatDuration, registerType } from '../lib/index.js';
 import { caught, validationError } from './aegis_setup.js';
 import { isolatedOptions, removeDir, tempDir, writeFile } from './helpers.js';
 
@@ -84,6 +84,9 @@ writeFile(filesDir, 'integer.json', '{"value": "3"}');
 writeFile(filesDir, 'url.json', '{"value": "https://example.com/x"}');
 writeFile(filesDir, 'array.json', '{"value": "a,b"}');
 writeFile(filesDir, 'items.json', '{"value": ["a", 3]}');
+writeFile(filesDir, 'duration.json', '{"value": "1h30m"}');
+writeFile(filesDir, 'cidr.json', '{"value": "172.36.1.0/24"}');
+writeFile(filesDir, 'cidr-object.json', '{"value": {"address": "10.1.0.0", "prefix": 16}}');
 
 
 /******************************************************************************/
@@ -926,6 +929,379 @@ aegis.test`A Throwing Type`(() => {
   $.check`validate catches a type that throws now`(
     $.instanceof(checked, ConfigValidationError),
     $.eq(checked.errors[0].message, 'now invalid, received "x"')
+  );
+});
+
+
+/* The duration type reads a number with a unit and stores milliseconds. */
+aegis.test`Duration`(() => {
+  // Each unit and the grouped forms become milliseconds.
+  $.check`durations are read as milliseconds`(
+    $.eq(envValue({ type: 'duration' }, '500ms'), 500),
+    $.eq(envValue({ type: 'duration' }, '30s'), 30000),
+    $.eq(envValue({ type: 'duration' }, '5m'), 300000),
+    $.eq(envValue({ type: 'duration' }, '2h'), 7200000),
+    $.eq(envValue({ type: 'duration' }, '3d'), 259200000),
+    $.eq(envValue({ type: 'duration' }, '1h30m'), 5400000),
+    $.eq(envValue({ type: 'duration' }, '1h25m15s'), 5115000),
+    $.eq(envValue({ type: 'duration' }, '3d4h'), 273600000)
+  );
+
+  // A fraction of a unit is rounded to a whole millisecond, and zero is valid.
+  $.check`fractions and zero are accepted`(
+    $.eq(envValue({ type: 'duration' }, '1.5h'), 5400000),
+    $.eq(envValue({ type: 'duration' }, '0s'), 0)
+  );
+
+  // A number is already milliseconds; a string works from a default or a file.
+  $.check`a number and a string from other layers work`(
+    $.eq(value({ type: 'duration', default: 1500 }), 1500),
+    $.eq(value({ type: 'duration', default: '2h' }), 7200000),
+    $.eq(
+      load({ type: 'duration' }, { cwd: filesDir, files: ['duration.json'] }).get('value'),
+      5400000
+    )
+  );
+
+  // A string without a unit, or with a gap or an unknown unit, fails.
+  $.check`a duration needs a unit for each part`(
+    $.eq(
+      envError({ type: 'duration' }, '30').message,
+      'expected a duration such as 30s, 5m, 1h30m or 3d4h, received "30"'
+    ),
+    $.eq(
+      envError({ type: 'duration' }, '1h 30m').message,
+      'expected a duration such as 30s, 5m, 1h30m or 3d4h, received "1h 30m"'
+    ),
+    $.eq(
+      envError({ type: 'duration' }, '1w').message,
+      'expected a duration such as 30s, 5m, 1h30m or 3d4h, received "1w"'
+    )
+  );
+
+  // A negative number fails, and the bounds are given in milliseconds.
+  $.check`number values and bounds are checked`(
+    $.eq(
+      setError({ type: 'duration', default: 0 }, -1).message,
+      'expected a duration such as 30s, 5m, 1h30m or 3d4h, received -1'
+    ),
+    $.eq(
+      envError({ type: 'duration', min: 5000 }, '1s').message,
+      'expected a duration of at least 5000 milliseconds, received "1s"'
+    ),
+    $.eq(
+      envError({ type: 'duration', max: 1000 }, '2s').message,
+      'expected a duration of at most 1000 milliseconds, received "2s"'
+    ),
+    $.eq(envValue({ type: 'duration', min: 5000, max: 10000 }, '5s'), 5000)
+  );
+
+  // Milliseconds are exact only up to Number.MAX_SAFE_INTEGER, so a value past
+  // that point is refused rather than stored with a silent loss of precision.
+  $.check`a value past the exact range fails`(
+    $.eq(
+      envError({ type: 'duration' }, '104250000d').message,
+      'expected a duration such as 30s, 5m, 1h30m or 3d4h, received "104250000d"'
+    )
+  );
+});
+
+
+/* formatDuration() turns a stored value back into text for display. */
+aegis.test`Format Duration`(() => {
+  // The largest unit comes first and a zero part is left out.
+  $.check`milliseconds become duration text`(
+    $.eq(formatDuration(0), '0ms'),
+    $.eq(formatDuration(1), '1ms'),
+    $.eq(formatDuration(1500), '1s500ms'),
+    $.eq(formatDuration(300000), '5m'),
+    $.eq(formatDuration(5400000), '1h30m'),
+    $.eq(formatDuration(5115000), '1h25m15s'),
+    $.eq(formatDuration(273600000), '3d4h')
+  );
+
+  // Every text that it returns is read back as the same number of milliseconds,
+  // including the largest value that a duration can hold.
+  $.check`the text reads back as the same value`(
+    $.eq(envValue({ type: 'duration' }, formatDuration(0)), 0),
+    $.eq(envValue({ type: 'duration' }, formatDuration(1500)), 1500),
+    $.eq(envValue({ type: 'duration' }, formatDuration(5400000)), 5400000),
+    $.eq(
+      envValue({ type: 'duration' }, formatDuration(Number.MAX_SAFE_INTEGER)),
+      Number.MAX_SAFE_INTEGER
+    )
+  );
+
+  // A value that is not a whole number of milliseconds is refused, because no
+  // duration can hold it.
+  $.check`a bad argument fails`(
+    $.throwsMessage(
+      () => formatDuration(-1),
+      'formatDuration() needs a whole number of milliseconds, zero or more'
+    ),
+    $.throwsMessage(
+      () => formatDuration(1.5),
+      'formatDuration() needs a whole number of milliseconds, zero or more'
+    ),
+    $.throwsMessage(
+      () => formatDuration('30s'),
+      'formatDuration() needs a whole number of milliseconds, zero or more'
+    )
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* The ip type accepts an IPv4 or IPv6 address. */
+aegis.test`IP`(() => {
+  $.check`IPv4 and IPv6 addresses are accepted`(
+    $.eq(envValue({ type: 'ip' }, '192.168.0.1'), '192.168.0.1'),
+    $.eq(envValue({ type: 'ip' }, '::1'), '::1'),
+    $.eq(envValue({ type: 'ip' }, '2001:db8::1'), '2001:db8::1'),
+    $.eq(envValue({ type: 'ip' }, ' 10.0.0.1 '), '10.0.0.1')
+  );
+
+  $.check`an address that is not valid fails`(
+    $.eq(
+      envError({ type: 'ip' }, '999.1.1.1').message,
+      'expected an IPv4 or IPv6 address, received "999.1.1.1"'
+    ),
+    $.eq(
+      envError({ type: 'ip' }, 'localhost').message,
+      'expected an IPv4 or IPv6 address, received "localhost"'
+    ),
+    $.eq(
+      envError({ type: 'ip' }, '10.0.0').message,
+      'expected an IPv4 or IPv6 address, received "10.0.0"'
+    )
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* The netmask type stores a dotted quad and accepts a prefix length. */
+aegis.test`Netmask`(() => {
+  // A dotted quad stays as it is, without leading zeroes.
+  $.check`a dotted quad netmask is accepted`(
+    $.eq(envValue({ type: 'netmask' }, '255.255.255.0'), '255.255.255.0'),
+    $.eq(envValue({ type: 'netmask' }, '255.255.255.000'), '255.255.255.0')
+  );
+
+  // A prefix is turned into the dotted quad form.
+  $.check`a prefix becomes a dotted quad`(
+    $.eq(envValue({ type: 'netmask' }, '24'), '255.255.255.0'),
+    $.eq(envValue({ type: 'netmask' }, '/24'), '255.255.255.0'),
+    $.eq(envValue({ type: 'netmask' }, '/25'), '255.255.255.128'),
+    $.eq(envValue({ type: 'netmask' }, '/0'), '0.0.0.0'),
+    $.eq(envValue({ type: 'netmask' }, '/32'), '255.255.255.255'),
+    $.eq(value({ type: 'netmask', default: 16 }), '255.255.0.0')
+  );
+
+  // A mask with a hole, an out of range octet or prefix, an IPv6 value, and
+  // junk all fail.
+  $.check`an unusable netmask fails`(
+    $.eq(
+      envError({ type: 'netmask' }, '255.0.255.0').message,
+      'expected a netmask such as 255.255.255.0 or /24, received "255.0.255.0"'
+    ),
+    $.eq(
+      envError({ type: 'netmask' }, '255.255.255.256').message,
+      'expected a netmask such as 255.255.255.0 or /24, received "255.255.255.256"'
+    ),
+    $.eq(
+      envError({ type: 'netmask' }, '/33').message,
+      'expected a netmask such as 255.255.255.0 or /24, received "/33"'
+    ),
+    $.eq(
+      envError({ type: 'netmask' }, '255.255.0').message,
+      'expected a netmask such as 255.255.255.0 or /24, received "255.255.0"'
+    ),
+    $.eq(
+      envError({ type: 'netmask' }, '/64').message,
+      'expected a netmask such as 255.255.255.0 or /24, received "/64"'
+    ),
+    $.eq(
+      envError({ type: 'netmask' }, 'ffff:ffff:ffff:ffff::').message,
+      'expected a netmask such as 255.255.255.0 or /24, received "ffff:ffff:ffff:ffff::"'
+    )
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* The cidr type stores an address and a prefix length. */
+aegis.test`CIDR`(() => {
+  // The text form becomes the stored pair, and the text is trimmed.
+  $.check`a network is split into an address and a prefix`(
+    $.deepEquals(envValue({ type: 'cidr' }, '172.16.1.0/24'), {
+      address: '172.16.1.0',
+      prefix: 24,
+    }),
+    $.deepEquals(envValue({ type: 'cidr' }, ' 10.0.0.5/8 '), {
+      address: '10.0.0.5',
+      prefix: 8,
+    }),
+    $.deepEquals(value({ type: 'cidr', default: { address: '192.168.0.0', prefix: 16 } }), {
+      address: '192.168.0.0',
+      prefix: 16,
+    })
+  );
+
+  // A file can hold the text or the object, and both ends of the IPv4 range are
+  // valid.
+  $.check`a file and the ends of the range work`(
+    $.deepEquals(
+      load({ type: 'cidr' }, { cwd: filesDir, files: ['cidr.json'] }).get('value'),
+      { address: '172.36.1.0', prefix: 24 }
+    ),
+    $.deepEquals(
+      load({ type: 'cidr' }, { cwd: filesDir, files: ['cidr-object.json'] }).get('value'),
+      { address: '10.1.0.0', prefix: 16 }
+    ),
+    $.deepEquals(envValue({ type: 'cidr' }, '0.0.0.0/0'), {
+      address: '0.0.0.0',
+      prefix: 0,
+    }),
+    $.deepEquals(envValue({ type: 'cidr' }, '255.255.255.255/32'), {
+      address: '255.255.255.255',
+      prefix: 32,
+    })
+  );
+
+  // IPv6 uses the same form, with a prefix up to 128.
+  $.check`an IPv6 network uses a longer prefix`(
+    $.deepEquals(envValue({ type: 'cidr' }, '2001:db8::/32'), {
+      address: '2001:db8::',
+      prefix: 32,
+    }),
+    $.deepEquals(envValue({ type: 'cidr' }, '::1/128'), {
+      address: '::1',
+      prefix: 128,
+    })
+  );
+
+  // Text without a slash, an address that is not one, and a prefix that is too
+  // long all fail.
+  $.check`a network that is not usable fails`(
+    $.eq(
+      envError({ type: 'cidr' }, '172.16.1.0').message,
+      'expected a network such as 172.16.1.0/24, received "172.16.1.0"'
+    ),
+    $.eq(
+      envError({ type: 'cidr' }, 'nope/24').message,
+      'expected a network such as 172.16.1.0/24, received "nope/24"'
+    ),
+    $.eq(
+      envError({ type: 'cidr' }, '172.16.1.0/').message,
+      'expected a network such as 172.16.1.0/24, received "172.16.1.0/"'
+    ),
+    $.eq(
+      envError({ type: 'cidr' }, '172.16.1.0/33').message,
+      'expected a prefix length from 0 to 32, received "172.16.1.0/33"'
+    ),
+    $.eq(
+      envError({ type: 'cidr' }, '2001:db8::/129').message,
+      'expected a prefix length from 0 to 128, received "2001:db8::/129"'
+    )
+  );
+
+  // The object form is checked the same way as the text.
+  const network = { address: '172.16.1.0', prefix: 8 };
+
+  $.check`an object that is not a network fails`(
+    $.eq(
+      setError({ type: 'cidr', default: network }, 'nope').message,
+      'expected a network such as 172.16.1.0/24, received "nope"'
+    ),
+    $.eq(
+      setError({ type: 'cidr', default: network }, 24).message,
+      'expected a network such as 172.16.1.0/24, received 24'
+    ),
+    $.eq(
+      setError({ type: 'cidr', default: network }, { prefix: 8 }).message,
+      'expected a network such as 172.16.1.0/24, received { prefix: 8 }'
+    ),
+    $.eq(
+      setError({ type: 'cidr', default: network }, { address: 'nope', prefix: 8 }).message,
+      'expected a network such as 172.16.1.0/24, received { address: \'nope\', prefix: 8 }'
+    ),
+    $.eq(
+      setError({ type: 'cidr', default: network }, { address: '172.16.1.0', prefix: 33 }).message,
+      'expected a prefix length from 0 to 32, received { address: \'172.16.1.0\', prefix: 33 }'
+    ),
+    $.eq(
+      setError({ type: 'cidr', default: network }, { address: '172.16.1.0', prefix: -1 }).message,
+      'expected a prefix length from 0 to 32, received { address: \'172.16.1.0\', prefix: -1 }'
+    ),
+    $.eq(
+      setError({ type: 'cidr', default: network }, { address: '172.16.1.0', prefix: 1.5 }).message,
+      'expected a prefix length from 0 to 32, received { address: \'172.16.1.0\', prefix: 1.5 }'
+    )
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* The email type splits a bare address or a name and an address. */
+aegis.test`Email`(() => {
+  // A bare address has no name.
+  $.check`a bare address is accepted`(
+    $.deepEquals(envValue({ type: 'email' }, 'user@example.com'), {
+      address: 'user@example.com',
+      name: null,
+    }),
+    $.deepEquals(envValue({ type: 'email' }, '  user@example.com '), {
+      address: 'user@example.com',
+      name: null,
+    })
+  );
+
+  // A name with the address in angle brackets fills both parts.
+  $.check`a name and an address are split`(
+    $.deepEquals(envValue({ type: 'email' }, 'Jane Doe <jane@example.com>'), {
+      address: 'jane@example.com',
+      name: 'Jane Doe',
+    }),
+    $.deepEquals(envValue({ type: 'email' }, '"Doe, Jane" <jane@example.com>'), {
+      address: 'jane@example.com',
+      name: 'Doe, Jane',
+    }),
+    $.deepEquals(envValue({ type: 'email' }, '<jane@example.com>'), {
+      address: 'jane@example.com',
+      name: null,
+    })
+  );
+
+  // A value with no usable address fails, and the raw text is shown.
+  $.check`an address is required`(
+    $.eq(
+      envError({ type: 'email' }, 'nope').message,
+      'expected an email address, or a name with the address in angle brackets, received "nope"'
+    ),
+    $.eq(
+      envError({ type: 'email' }, 'Jane <nope>').message,
+      'expected an email address, or a name with the address in angle brackets, received "Jane <nope>"'
+    ),
+    $.eq(
+      envError({ type: 'email' }, 'a b@example.com').message,
+      'expected an email address, or a name with the address in angle brackets, received "a b@example.com"'
+    ),
+    $.eq(
+      envError({ type: 'email' }, 'a@b..c').message,
+      'expected an email address, or a name with the address in angle brackets, received "a@b..c"'
+    ),
+    $.eq(
+      envError({ type: 'email' }, 'a@b.c.').message,
+      'expected an email address, or a name with the address in angle brackets, received "a@b.c."'
+    )
   );
 });
 
