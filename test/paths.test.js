@@ -343,6 +343,18 @@ aegis.test`Rejected Input`(() => {
     $.throwsMessage(
       () => getOsConfigDir('omphalos', null),
       'path options must be an object'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', new Map([['platform', 'linux']])),
+      'path options must be an object'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', new Set(['linux'])),
+      'path options must be an object'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', new (class Options { constructor() { this.platform = 'linux'; } })()),
+      'path options must be an object'
     )
   );
 
@@ -387,6 +399,34 @@ aegis.test`Rejected Input`(() => {
       'env must be an object'
     ),
     $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: new Map([['XDG_CONFIG_HOME', '/xdg/config']]),
+        home: '/home/bob',
+      }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'linux', env: new Set(['/xdg/config']), home: '/home/bob',
+      }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'linux', env: new Date(), home: '/home/bob',
+      }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
+      () => getOsConfigDir('omphalos', {
+        platform: 'linux',
+        env: new (class Env { constructor() { this.XDG_CONFIG_HOME = '/xdg/config'; } })(),
+        home: '/home/bob',
+      }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
       () => getOsConfigDir('omphalos', { platform: 'linux', env: {}, home: '' }),
       'home must be a non-empty string'
     ),
@@ -407,6 +447,33 @@ aegis.test`Rejected Input`(() => {
         platform: 'linux', env: {}, home: '/home/bob', envVar: '   ',
       }),
       'envVar must be a non-empty string'
+    )
+  );
+
+  // A null-prototype options object is accepted.
+  $.check`a null-prototype options object is accepted`(
+    $.eq(
+      getOsConfigDir('omphalos', Object.assign(Object.create(null), {
+        platform: 'linux', env: {}, home: '/home/bob',
+      })),
+      '/home/bob/.config/omphalos'
+    )
+  );
+
+  // A null-prototype object and process.env are accepted.
+  $.check`valid environments are accepted`(
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'linux', env: Object.create(null), home: '/home/bob',
+      }),
+      '/home/bob/.config/omphalos'
+    ),
+    // Darwin ignores env, so the host XDG_CONFIG_HOME cannot change this.
+    $.eq(
+      getOsConfigDir('omphalos', {
+        platform: 'darwin', env: process.env, home: '/home/bob',
+      }),
+      '/home/bob/Library/Application Support/omphalos'
     )
   );
 

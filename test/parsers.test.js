@@ -528,6 +528,18 @@ aegis.test`Parse Errors`(() => {
       () => parserError('nope', { col: 2 }),
       "unknown parser error position option 'col'"
     ),
+    $.throwsMessage(
+      () => parserError('nope', new Map()),
+      'parser error position options must be an object'
+    ),
+    $.throwsMessage(
+      () => parserError('nope', new Set()),
+      'parser error position options must be an object'
+    ),
+    $.throwsMessage(
+      () => parserError('nope', new (class Options {})()),
+      'parser error position options must be an object'
+    ),
     $.throwsMessage(() => parserError(''), 'a parser error message must be a non-empty string'),
     $.throwsMessage(
       () => parserError('two\nlines'),

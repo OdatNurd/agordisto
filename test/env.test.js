@@ -266,11 +266,39 @@ aegis.test`Options`(() => {
   // Each bad option is named.
   $.check`bad options are refused`(
     $.throwsMessage(
+      () => loadEnv('.env', new Map([['cwd', dir]])),
+      'env options must be an object'
+    ),
+    $.throwsMessage(
+      () => loadEnv('.env', new Set(['x'])),
+      'env options must be an object'
+    ),
+    $.throwsMessage(
+      () => loadEnv('.env', new (class Options { constructor() { this.cwd = dir; } })()),
+      'env options must be an object'
+    ),
+    $.throwsMessage(
       () => loadEnv('.env', { cwd: dir, env: {}, override: 'yes' }),
       'override must be a boolean'
     ),
     $.throwsMessage(
       () => loadEnv('.env', { cwd: dir, env: null }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
+      () => loadEnv('.env', { cwd: dir, env: new Map([['A', 'x']]) }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
+      () => loadEnv('.env', { cwd: dir, env: new Set(['A']) }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
+      () => loadEnv('.env', { cwd: dir, env: new Date() }),
+      'env must be an object'
+    ),
+    $.throwsMessage(
+      () => loadEnv('.env', { cwd: dir, env: new (class Env { constructor() { this.A = 'x'; } })() }),
       'env must be an object'
     ),
     $.throwsMessage(
@@ -288,6 +316,20 @@ aegis.test`Options`(() => {
     $.throwsMessage(
       () => loadEnv('.env', { cwd: dir, env: {}, overide: true }),
       "unknown env option 'overide'"
+    )
+  );
+
+  // The BOM-only file is empty after parsing, so process.env stays unchanged.
+  $.check`valid environments are accepted`(
+    $.deepEquals(loadEnv('bom-only.env', { cwd: dir, env: Object.create(null) }).parsed, {}),
+    $.deepEquals(loadEnv('bom-only.env', { cwd: dir, env: process.env }).parsed, {})
+  );
+
+  // A null-prototype options object is accepted.
+  $.check`a null-prototype options object is accepted`(
+    $.deepEquals(
+      loadEnv('bom-only.env', Object.assign(Object.create(null), { cwd: dir, env: {} })).parsed,
+      {}
     )
   );
 

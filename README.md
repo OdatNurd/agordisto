@@ -712,7 +712,7 @@ loadEnv('.env');
 ```
 
 It returns `{ loadedFiles, parsed }`, and updates the target environment (the
-real `process.env` by default).
+real `process.env` by default; a plain object is also accepted).
 
 An environment key that holds `undefined` counts as not set. The field falls
 through to the file or the default, the same way as when the key is missing.
@@ -766,7 +766,7 @@ This avoids the classic `dotenv` surprise where the first file blocks the second
 one.
 
 Other options: `cwd` (the base for relative filenames), `env` (the target
-object; it defaults to `process.env`) and `expandEnv` (expand variable
+plain object, or `process.env` by default) and `expandEnv` (expand variable
 references in file values; off by default).
 
 
@@ -1288,7 +1288,7 @@ The aggregated error described in [Errors](#errors).
 | `values` | `{}` | A plain object of values. It sits above the files and below the environment. |
 | `envFiles` | `'.env'` | `.env` files, or `{ path, required }` entries; `false` turns this off. |
 | `populateProcessEnv` | `true` | Copy `.env` values into the target environment. Set to `false` to leave it unchanged. |
-| `env` | `process.env` | The environment object to read (and mirror into). |
+| `env` | `process.env` | The target environment: a plain object or `process.env`. |
 | `expandEnv` | `false` | Expand `${NAME}` and `${NAME:-default}` references in `.env` values. See [Variable references](#variable-references). |
 | `argv` | `process.argv.slice(2)` | The arguments to parse. |
 | `parseCli` | `true` | Set to `false` to ignore the command line. |

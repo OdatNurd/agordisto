@@ -688,11 +688,27 @@ aegis.test`Set`(() => {
 aegis.test`Load Controls`(() => {
   // Each bad option is named in its own message.
   $.check`bad load options are refused`(
+    $.throwsMessage(() => defineConfig({}).load(new Map()), 'load options must be an object'),
+    $.throwsMessage(() => defineConfig({}).load(new Set()), 'load options must be an object'),
+    $.throwsMessage(
+      () => defineConfig({}).load(new (class Options { constructor() { this.env = {}; } })()),
+      'load options must be an object'
+    ),
     $.throwsMessage(() => load({ nope: true }), "unknown load option 'nope'"),
     $.throwsMessage(() => load({ context: [] }), 'context must be an object'),
     $.throwsMessage(() => load({ argv: 'x' }), 'argv must be an array of strings'),
     $.throwsMessage(() => load({ env: null }), 'env must be an object'),
     $.throwsMessage(() => load({ env: [] }), 'env must be an object'),
+    $.throwsMessage(
+      () => load({ env: new Map([['APP_VALUE', 'map']]) }),
+      'env must be an object'
+    ),
+    $.throwsMessage(() => load({ env: new Set(['map']) }), 'env must be an object'),
+    $.throwsMessage(() => load({ env: new Date() }), 'env must be an object'),
+    $.throwsMessage(
+      () => load({ env: new (class Env { constructor() { this.APP_VALUE = 'class'; } })() }),
+      'env must be an object'
+    ),
     $.throwsMessage(() => load({ populateProcessEnv: 'yes' }), 'populateProcessEnv must be a boolean'),
     $.throwsMessage(() => load({ expandEnv: 'yes' }), 'expandEnv must be a boolean'),
     $.throwsMessage(() => load({ parseCli: 'yes' }), 'parseCli must be a boolean'),
@@ -703,6 +719,46 @@ aegis.test`Load Controls`(() => {
       () => load({ files: [{ path: 'app.json5', required: 'yes' }] }),
       "the required flag for 'app.json5' must be a boolean"
     )
+  );
+
+  // Plain, null-prototype and process environment objects are accepted.
+  const plainSchema = { value: { type: 'string', default: 'default' } };
+  const plainLoad = options => defineConfig(plainSchema).load(isolatedOptions(options));
+
+  $.check`plain and process environments are accepted`(
+    $.eq(plainLoad({ env: process.env }).get('value'), 'default'),
+    $.eq(plainLoad({ env: Object.create(null) }).get('value'), 'default'),
+    $.eq(
+      plainLoad({
+        env: {},
+        values: Object.assign(Object.create(null), { value: 'null-proto' }),
+      }).get('value'),
+      'null-proto'
+    )
+  );
+
+  // A null-prototype options object is accepted.
+  $.check`a null-prototype options object is accepted`(
+    $.eq(
+      defineConfig(plainSchema)
+        .load(Object.assign(Object.create(null), isolatedOptions({ env: {} })))
+        .get('value'),
+      'default'
+    )
+  );
+
+  // A class instance is allowed for the context.
+  class Context {
+    get baseDir() {
+      return '/class';
+    }
+  }
+
+  const classContext = load({ context: new Context() });
+
+  $.check`a context class instance works`(
+    $.eq(classContext.get('baseDir'), '/class'),
+    $.eq(classContext.get('configDir'), '/class/conf')
   );
 
   // An entry can be a function, so a name can be built from the context.
@@ -808,6 +864,12 @@ aegis.test`Accessors`(() => {
 
   // A bad dump option is named.
   $.check`dump rejects unknown options`(
+    $.throwsMessage(() => config.dump(new Map()), 'dump options must be an object'),
+    $.throwsMessage(() => config.dump(new Set()), 'dump options must be an object'),
+    $.throwsMessage(
+      () => config.dump(new (class Options {})()),
+      'dump options must be an object'
+    ),
     $.throwsMessage(() => config.dump({ nope: true }), "unknown dump option 'nope'"),
     $.throwsMessage(() => config.dump({ includeSource: 'yes' }), 'includeSource must be a boolean')
   );
@@ -899,7 +961,17 @@ aegis.test`Values Layer`(() => {
   $.check`a bad values option is refused`(
     $.throwsMessage(() => load({ values: [] }), 'values must be an object'),
     $.throwsMessage(() => load({ values: 'x' }), 'values must be an object'),
-    $.throwsMessage(() => load({ values: null }), 'values must be an object')
+    $.throwsMessage(() => load({ values: null }), 'values must be an object'),
+    $.throwsMessage(
+      () => load({ values: new Map([['value', 'map']]) }),
+      'values must be an object'
+    ),
+    $.throwsMessage(() => load({ values: new Set(['map']) }), 'values must be an object'),
+    $.throwsMessage(() => load({ values: new Date() }), 'values must be an object'),
+    $.throwsMessage(
+      () => load({ values: new (class Values { constructor() { this.value = 'class'; } })() }),
+      'values must be an object'
+    )
   );
 
   // A runtime field cannot be set from the values layer either.
@@ -1158,6 +1230,12 @@ aegis.test`Child Load`(() => {
   $.check`the options are checked like load options`(
     $.eq(bare.get('value'), 'x'),
     $.throwsMessage(() => bare.childLoad('x'), 'childLoad options must be an object'),
+    $.throwsMessage(() => bare.childLoad(new Map()), 'childLoad options must be an object'),
+    $.throwsMessage(() => bare.childLoad(new Set()), 'childLoad options must be an object'),
+    $.throwsMessage(
+      () => bare.childLoad(new (class Options {})()),
+      'childLoad options must be an object'
+    ),
     $.throwsMessage(() => bare.childLoad({ nope: 1 }), "unknown childLoad option 'nope'")
   );
 });

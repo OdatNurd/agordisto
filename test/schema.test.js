@@ -662,11 +662,17 @@ aegis.test`Instance Options`(() => {
     $.eq(config.get('value'), 'ABC')
   );
 
-  // A misspelled option is named.
+  // A misspelled option is named, and the options object must be plain.
   $.check`unknown config options are rejected`(
     $.throwsMessage(
       () => defineConfig({}, { nope: true }),
       "unknown config option 'nope'"
+    ),
+    $.throwsMessage(() => defineConfig({}, new Map()), 'config options must be an object'),
+    $.throwsMessage(() => defineConfig({}, new Set()), 'config options must be an object'),
+    $.throwsMessage(
+      () => defineConfig({}, new (class Options {})()),
+      'config options must be an object'
     )
   );
 
