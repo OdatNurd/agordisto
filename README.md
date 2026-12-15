@@ -238,6 +238,10 @@ receives two things:
   that field's own file, environment and command line overrides have been
   applied.
 
+During a dynamic default, `.env` values are not yet copied into `process.env`.
+Read them through fields and `get()` instead; see
+[Environment Variables and .env](#environment-variables-and-env).
+
 That is what makes the derived paths cascade:
 
 ```js
@@ -696,6 +700,15 @@ By default the values are also copied into the target environment, which is
 runs in a host process should do this; see [Using agordisto in a Host
 Application](#using-agordisto-in-a-host-application).
 
+The values are copied only after `load()` succeeds, so a failed load leaves the
+target environment unchanged. During default evaluation and validation, the
+target environment (`process.env` by default) does not hold the `.env` values
+yet.
+
+A dynamic default or validator that reads it directly sees the environment from
+before the call; fields with an `env` name and `get()` still see the `.env`
+values. After a successful load, other code can read the copied values.
+
 `envFiles` takes filenames or `{ path, required }` entries, so one file can be
 required while the others stay optional:
 
@@ -1094,6 +1107,11 @@ array or a `*` object, so the result is always safe for JSON output.
 - `error.message` is the multi-line report shown earlier.
 - `code` is one of `missing`, `invalid`, `unknown`, `runtime` or `parse`.
 
+Every record in `error.message` takes one line. Runs of whitespace in a path, a
+source and a message are replaced with one space in that report. The records in
+`error.errors` keep their original text, so a parser detail message or a custom
+validator message can still contain line breaks there.
+
 A `parse` error has an empty path and names the file in `source`; a file whose
 extension has no parser is reported the same way. A parse error never contains
 text from the file: the reason from `parserError()` is shown, and any other
@@ -1293,7 +1311,7 @@ The aggregated error described in [Errors](#errors).
 | `files` | `[]` | Configuration files, `{ path, required, format }` entries, or functions that return either. |
 | `values` | `{}` | A plain object of values. It sits above the files and below the environment. |
 | `envFiles` | `'.env'` | `.env` files, or `{ path, required }` entries; `false` turns this off. |
-| `populateProcessEnv` | `true` | Copy `.env` values into the target environment. Set to `false` to leave it unchanged. |
+| `populateProcessEnv` | `true` | Copy `.env` values into the target environment after a successful load. Set to `false` to leave it unchanged. |
 | `env` | `process.env` | The target environment: a plain object or `process.env`. |
 | `expandEnv` | `false` | Expand `${NAME}` and `${NAME:-default}` references in `.env` values. See [Variable references](#variable-references). |
 | `argv` | `process.argv.slice(2)` | The arguments to parse. |

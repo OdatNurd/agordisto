@@ -19,6 +19,7 @@ writeFile(dir, 'nested.json5', "{ app: { configDir: '/from-file' } }");
 writeFile(dir, '.env', 'APP_VALUE=dotenv\n');
 writeFile(dir, 'app.data', "{ value: 'file' }");
 writeFile(dir, 'wrong.json', 'value: yaml\n');
+writeFile(dir, 'newline.json5', '{"a\\nb": 1}\n');
 
 
 const schema = {
@@ -526,6 +527,68 @@ aegis.test`Missing Values`(() => {
   // One error uses the singular word.
   $.check`a single error reads as singular`(
     $.eq(single.message.split('\n')[0], 'Configuration validation failed (1 error):')
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* Multi-line messages still give one report line per error. */
+aegis.test`Multi-line Error Text`(() => {
+  const validateReturn = caught(() => defineConfig({
+    value: {
+      type: 'string',
+      validate: () => 'line one\nline two',
+    },
+  }).load(isolatedOptions({ values: { value: 'ok' } })));
+
+  $.check`a multi-line validator result is collapsed in the report`(
+    $.instanceof(validateReturn, ConfigValidationError),
+    $.eq(validateReturn.message.split('\n').length, 2),
+    $.eq(validateReturn.message.includes('  - value [values]: line one line two, received "ok"'), true),
+    $.eq(validateReturn.errors[0].message, 'line one\nline two, received "ok"')
+  );
+
+  const thrown = caught(() => defineConfig({
+    value: {
+      type: 'string',
+      default: () => {
+        throw new Error('first\r\n\tsecond  third');
+      },
+    },
+  }).load(isolatedOptions()));
+
+  $.check`a multi-line thrown message is collapsed in the report`(
+    $.instanceof(thrown, ConfigValidationError),
+    $.eq(thrown.message.split('\n').length, 2),
+    $.eq(thrown.message.includes('  - value [dynamic]: first second third'), true),
+    $.eq(thrown.errors[0].message, 'first\r\n\tsecond  third')
+  );
+
+  const unknownPath = caught(() => defineConfig({
+    value: { type: 'string', default: 'x' },
+  }).load(isolatedOptions({ cwd: dir, files: ['newline.json5'] })));
+
+  $.check`a newline in an error path is collapsed in the report`(
+    $.instanceof(unknownPath, ConfigValidationError),
+    $.eq(unknownPath.message.split('\n').length, 2),
+    $.eq(unknownPath.message.includes('  - a b [file:newline.json5]: unknown key'), true),
+    $.eq(unknownPath.errors[0].path, 'a\nb')
+  );
+
+  const direct = new ConfigValidationError([{
+    path: 'a\nb',
+    source: 'env:X\nY',
+    message: 'one\ntwo',
+    code: 'invalid',
+  }]);
+
+  $.check`the report collapses path, source and message`(
+    $.eq(direct.message, 'Configuration validation failed (1 error):\n  - a b [env:X Y]: one two'),
+    $.eq(direct.errors[0].path, 'a\nb'),
+    $.eq(direct.errors[0].source, 'env:X\nY'),
+    $.eq(direct.errors[0].message, 'one\ntwo')
   );
 });
 

@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { aegis, $ } from '@axel669/aegis';
 
-import { defineConfig, loadEnv } from '../lib/index.js';
+import { ConfigValidationError, defineConfig, loadEnv } from '../lib/index.js';
 import { caught } from './aegis_setup.js';
 import { removeDir, tempDir, writeFile } from './helpers.js';
 
@@ -430,6 +430,88 @@ aegis.test`Config Integration`(() => {
       () => load({ envFiles: [{ path: 'not-there.env', required: true }] }),
       'cannot read required env file: not-there.env'
     )
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* A failed load() must not copy .env values into the target environment. */
+aegis.test`Failed Load Environment`(() => {
+  const validationEnv = { KEEP: 'yes' };
+  const validationConfig = defineConfig({
+    value: { type: 'string', env: 'VALUE' },
+    missing: { type: 'string', env: 'MISSING', required: true },
+  });
+  const validationFailure = caught(() => validationConfig.load({
+    cwd: dir,
+    env: validationEnv,
+    argv: [],
+  }));
+
+  $.check`a failed validation load leaves the environment unchanged`(
+    $.instanceof(validationFailure, ConfigValidationError),
+    $.eq(validationFailure.errors[0].path, 'missing'),
+    $.deepEquals(validationEnv, { KEEP: 'yes' }),
+    $.throwsMessage(
+      () => validationConfig.get('value'),
+      'configuration has not been loaded; call load() first'
+    )
+  );
+
+  const cycleEnv = {};
+  const cycle = caught(() => defineConfig({
+    a: { type: 'string', default: ({ get }) => get('b') },
+    b: { type: 'string', default: ({ get }) => get('a') },
+  }).load({ cwd: dir, env: cycleEnv, argv: [] }));
+
+  $.check`a cyclic load leaves the environment unchanged`(
+    $.eq(cycle.message, 'circular dynamic default: a -> b -> a'),
+    $.deepEquals(cycleEnv, {})
+  );
+
+  const retryEnv = {};
+  const retryConfig = defineConfig({
+    value: { type: 'string', env: 'VALUE' },
+    required: { type: 'string', env: 'REQUIRED', required: true },
+  });
+  const retryFailure = caught(() => retryConfig.load({
+    cwd: dir,
+    env: retryEnv,
+    argv: [],
+  }));
+  retryEnv.REQUIRED = 'later';
+  const retried = retryConfig.load({ cwd: dir, env: retryEnv, argv: [] });
+
+  $.check`a successful load after a failure still copies the values`(
+    $.instanceof(retryFailure, ConfigValidationError),
+    $.eq(retryEnv.REQUIRED, 'later'),
+    $.eq(retryEnv.VALUE, 'from-dotenv'),
+    $.eq(retried.get('value'), 'from-dotenv')
+  );
+
+  const previousEnv = {};
+  defineConfig({
+    a: { type: 'string', env: 'A', default: 'none' },
+    b: { type: 'string', env: 'B', default: 'none' },
+  }).load({ cwd: dir, envFiles: 'one.env', env: previousEnv, argv: [] });
+  const laterFailure = caught(() => defineConfig({
+    a: { type: 'string', env: 'A' },
+    b: { type: 'string', env: 'B' },
+    missing: { type: 'string', env: 'MISSING', required: true },
+  }).load({
+    cwd: dir,
+    envFiles: 'two.env',
+    env: previousEnv,
+    argv: [],
+    expandEnv: true,
+  }));
+
+  $.check`a failed later load keeps values from an earlier load`(
+    $.instanceof(laterFailure, ConfigValidationError),
+    $.eq(laterFailure.errors[0].path, 'missing'),
+    $.deepEquals(previousEnv, { B: 'old' })
   );
 });
 

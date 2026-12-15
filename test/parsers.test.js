@@ -78,6 +78,7 @@ writeFile(dir, 'noext', '{}');
 // A yaml file that fails to parse and holds something secret on the line that
 // the yaml message would quote.
 writeFile(dir, 'secret.yaml', 'apiKey: hunter2\n  nested: yes\n');
+writeFile(dir, 'multiline.yaml', 'a: [1, 2\nb: :\n');
 writeFile(dir, 'value.explode', 'name=explode\n');
 writeFile(dir, 'value.refuse', 'name=refuse\n');
 writeFile(dir, 'value.bare', 'name=bare\n');
@@ -497,6 +498,18 @@ aegis.test`Parse Errors`(() => {
   $.check`detail mode shows the built-in parser message`(
     $.eq(detailYaml.errors[0].message.includes('Nested mappings'), true),
     $.eq(detailYaml.errors[0].message.endsWith('\n'), false)
+  );
+
+  // A multi-line detail message still takes one line in the report.
+  const detailMultiline = validationError(caught(() => defineConfig(schema, { parseErrors: 'detail' })
+    .load(isolatedOptions({ cwd: dir, files: ['multiline.yaml'] }))));
+
+  $.check`a multi-line parser detail message is collapsed in the report`(
+    $.eq(detailMultiline.errors.length, 1),
+    $.eq(detailMultiline.message.split('\n').length, 2),
+    $.eq(detailMultiline.message.startsWith('Configuration validation failed (1 error):\n  - [file:multiline.yaml]: cannot parse file: '), true),
+    $.eq(detailMultiline.message.includes('a: [1, 2 b: :'), true),
+    $.eq(detailMultiline.errors[0].message.includes('\n'), true)
   );
 
   // Any other mode is refused.
