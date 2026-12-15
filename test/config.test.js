@@ -596,6 +596,41 @@ aegis.test`Multi-line Error Text`(() => {
 /******************************************************************************/
 
 
+/* Long values are truncated without splitting a surrogate pair. */
+aegis.test`Truncated Error Values`(() => {
+  const reject = value => caught(() => defineConfig({
+    value: { type: 'integer' },
+  }).load(isolatedOptions({ values: { value } })));
+
+  const longText = 'a'.repeat(130);
+  const plain = reject(longText);
+
+  // A normal value keeps the existing cut point.
+  $.check`a long value is truncated`(
+    $.eq(
+      plain.errors[0].message,
+      `expected an integer, received ${JSON.stringify(longText).slice(0, 117)}...`
+    )
+  );
+
+  const split = 'a' + '😀'.repeat(70);
+  const astral = reject(split);
+
+  // The cut backs up before a surrogate pair instead of splitting it.
+  $.check`a truncated value stays well formed`(
+    $.eq(
+      astral.errors[0].message,
+      `expected an integer, received ${JSON.stringify(split).slice(0, 116)}...`
+    ),
+    $.eq(astral.errors[0].message.isWellFormed(), true),
+    $.eq(astral.message.isWellFormed(), true)
+  );
+});
+
+
+/******************************************************************************/
+
+
 /* What a field gives when it is optional or nullable and has no value. */
 aegis.test`Optional and Nullable`(() => {
   const optional = defineConfig({
@@ -612,6 +647,11 @@ aegis.test`Optional and Nullable`(() => {
   // An annotated dump also leaves out a field with no value.
   $.check`an annotated dump omits an absent optional field`(
     $.deepEquals(optional.dump({ includeSource: true }), {})
+  );
+
+  // An optional field that no layer or default supplies has no source.
+  $.check`an absent optional field has no source`(
+    $.eq(optional.source('maybe'), 'none')
   );
 
   const nullable = defineConfig({
@@ -830,6 +870,30 @@ aegis.test`Set`(() => {
     $.eq(failedRollback.errors[0].path, 'doubled'),
     $.eq(failedRollback.errors[0].message, 'restore failed'),
     $.throwsMessage(() => rollback.get('base'), 'configuration has not been loaded; call load() first')
+  );
+
+  let cycleRestore = 0;
+  const cycleRollback = defineConfig({
+    base: { type: 'integer', default: 1 },
+    derived: {
+      type: 'string',
+      default: ({ get }) => {
+        cycleRestore += 1;
+        if (cycleRestore >= 2) {
+          return get('derived');
+        }
+
+        return 'ok';
+      },
+    },
+  }).load(isolatedOptions());
+  const cycleFailure = caught(() => cycleRollback.set('base', 50));
+
+  // A thrown rollback error clears the config too.
+  $.check`a thrown rollback clears the config`(
+    $.eq(cycleFailure.message, 'circular dynamic default: derived -> derived'),
+    $.eq(cycleFailure instanceof ConfigValidationError, false),
+    $.throwsMessage(() => cycleRollback.get('base'), 'configuration has not been loaded; call load() first')
   );
 });
 
@@ -1087,6 +1151,30 @@ aegis.test`Values Layer`(() => {
     $.eq(grouped.source('app.name'), 'values')
   );
 
+  const groupSchema = {
+    app: {
+      name: { type: 'string', default: 'demo' },
+    },
+  };
+  const badMap = caught(() => defineConfig(groupSchema).load(isolatedOptions({
+    values: { app: new Map([['name', 'from-map']]) },
+  })));
+  const badDate = caught(() => defineConfig(groupSchema).load(isolatedOptions({
+    values: { app: new Date() },
+  })));
+
+  // A group value has to be a plain object.
+  $.check`a non-plain group value is refused`(
+    $.instanceof(badMap, ConfigValidationError),
+    $.eq(badMap.errors[0].path, 'app'),
+    $.eq(badMap.errors[0].source, 'values'),
+    $.eq(badMap.errors[0].code, 'parse'),
+    $.eq(badMap.errors[0].message, 'expected an object for this group'),
+    $.instanceof(badDate, ConfigValidationError),
+    $.eq(badDate.errors[0].path, 'app'),
+    $.eq(badDate.errors[0].code, 'parse')
+  );
+
   // An unknown key is reported against the values layer, and strict applies.
   const unknown = caught(() => load({ values: { nope: 1 } }));
 
@@ -1279,6 +1367,72 @@ aegis.test`Schema Defaults`(() => {
     $.throwsMessage(() => config.default('group'), "'group' is a group; use a field path"),
     $.throwsMessage(() => config.default('nope'), "no configuration field named 'nope'"),
     $.throwsMessage(() => config.default(3), 'a field path must be a non-empty string')
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* Built-in mutable defaults are copied as well. */
+aegis.test`Built-in Default Copies`(() => {
+  const defaults = {
+    when: new Date('2026-01-02T03:04:05.000Z'),
+    labels: new Map([['a', ['one']]]),
+    tags: new Set(['a']),
+  };
+  const schema = {
+    when: { type: '*', default: defaults.when },
+    labels: { type: '*', default: defaults.labels },
+    tags: { type: '*', default: defaults.tags },
+  };
+  const config = defineConfig(schema);
+
+  // default() copies each built-in, including values nested in collections.
+  const when = config.default('when');
+  const labels = config.default('labels');
+  const tags = config.default('tags');
+  when.setTime(0);
+  labels.get('a').push('changed');
+  labels.set('b', ['two']);
+  tags.add('changed');
+
+  $.check`default copies Date, Map and Set values`(
+    $.eq(config.default('when').getTime(), defaults.when.getTime()),
+    $.deepEquals(config.default('labels').get('a'), ['one']),
+    $.eq(config.default('labels').has('b'), false),
+    $.deepEquals([...config.default('tags')], ['a'])
+  );
+
+  // Two configs get separate copies of every built-in.
+  const first = defineConfig(schema).load(isolatedOptions());
+  first.get('when').setTime(0);
+  first.get('labels').get('a').push('changed');
+  first.get('tags').add('changed');
+  const second = defineConfig(schema).load(isolatedOptions());
+
+  $.check`load copies Date, Map and Set values`(
+    $.eq(second.get('when').getTime(), defaults.when.getTime()),
+    $.deepEquals(second.get('labels').get('a'), ['one']),
+    $.deepEquals([...second.get('tags')], ['a']),
+    $.eq(second.get('when') === defaults.when, false),
+    $.eq(second.get('labels') === defaults.labels, false),
+    $.eq(second.get('tags') === defaults.tags, false)
+  );
+
+  // dump() returns copies too, so changing the dump cannot change the config.
+  const dump = second.dump();
+  dump.when.setTime(0);
+  dump.labels.get('a').push('changed');
+  dump.tags.add('changed');
+
+  $.check`dump copies Date, Map and Set values`(
+    $.eq(second.get('when').getTime(), defaults.when.getTime()),
+    $.deepEquals(second.get('labels').get('a'), ['one']),
+    $.deepEquals([...second.get('tags')], ['a']),
+    $.eq(dump.when === second.get('when'), false),
+    $.eq(dump.labels === second.get('labels'), false),
+    $.eq(dump.tags === second.get('tags'), false)
   );
 });
 

@@ -165,6 +165,8 @@ config.source('logging.level'); // 'default'
 config.source('verbose');       // 'cli:--verbose'
 ```
 
+An optional field with no layer and no default reports `none`.
+
 > ℹ️ **Info**
 > The `.env` file is loaded automatically by `load()` unless `envFiles` is
 > `false`. Its values are used by this config and, by default, copied into
@@ -1293,7 +1295,7 @@ The aggregated error described in [Errors](#errors).
 | `childLoad(options?)` | `load()` with the host layers off: no `.env`, no command line, no environment copy. |
 | `get(path?)` | A typed value, a group object, or the whole configuration. The result holds the real values, secrets included. |
 | `has(path)` | `true` when the path names a field or a group in the schema. |
-| `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `values`, `env:VAR`, `file:name` or `cli:--flag`. |
+| `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `values`, `env:VAR`, `file:name`, `cli:--flag`, or `none` when an optional field has no layer or default. |
 | `default(path)` | The static default from the schema, or the redaction text for a sensitive field; `undefined` when there is none. Works before `load()`. |
 | `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. A runtime field is refused. |
 | `validate()` | Check the values that are currently resolved, including in-place changes. |
