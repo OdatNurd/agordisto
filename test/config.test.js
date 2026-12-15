@@ -385,9 +385,13 @@ aegis.test`Dynamic Default Errors`(() => {
     a: { type: 'string', default: ({ get }) => get('nope') },
   }).load(isolatedOptions()));
 
-  // An unknown field name is refused.
+  // An unknown field name is an invalid value on the owning field.
   $.check`a default cannot read a key that is not in the schema`(
-    $.eq(unknown.message, "no configuration field named 'nope'")
+    $.instanceof(unknown, ConfigValidationError),
+    $.eq(unknown.errors[0].path, 'a'),
+    $.eq(unknown.errors[0].source, 'dynamic'),
+    $.eq(unknown.errors[0].code, 'invalid'),
+    $.eq(unknown.errors[0].message, "no configuration field named 'nope'")
   );
 
   const group = caught(() => defineConfig({
@@ -397,17 +401,24 @@ aegis.test`Dynamic Default Errors`(() => {
 
   // get() needs a field, not a group.
   $.check`a default cannot read a group`(
-    $.eq(group.message, "'group' is a group; use a field path")
+    $.instanceof(group, ConfigValidationError),
+    $.eq(group.errors[0].path, 'a'),
+    $.eq(group.errors[0].source, 'dynamic'),
+    $.eq(group.errors[0].code, 'invalid'),
+    $.eq(group.errors[0].message, "'group' is a group; use a field path")
   );
 
   const badPath = caught(() => defineConfig({
     a: { type: 'string', default: ({ get }) => get(3) },
   }).load(isolatedOptions()));
 
-  // A non-string path is a TypeError.
+  // A non-string path is an invalid value on the owning field.
   $.check`a default must give get a string path`(
-    $.eq(badPath instanceof TypeError, true),
-    $.eq(badPath.message, 'a field path must be a non-empty string')
+    $.instanceof(badPath, ConfigValidationError),
+    $.eq(badPath.errors[0].path, 'a'),
+    $.eq(badPath.errors[0].source, 'dynamic'),
+    $.eq(badPath.errors[0].code, 'invalid'),
+    $.eq(badPath.errors[0].message, 'a field path must be a non-empty string')
   );
 
   const missing = caught(() => defineConfig({
@@ -440,10 +451,32 @@ aegis.test`Dynamic Default Errors`(() => {
     },
   }).load(isolatedOptions()));
 
-  // An error from a default reaches the caller.
-  $.check`a throwing default stops the load`(
-    $.eq(thrown.message, 'default exploded'),
-    $.eq(thrown instanceof ConfigValidationError, false)
+  // A throw from a default is an invalid value on that field.
+  $.check`a throwing default is a validation error`(
+    $.instanceof(thrown, ConfigValidationError),
+    $.eq(thrown.errors[0].path, 'a'),
+    $.eq(thrown.errors[0].source, 'dynamic'),
+    $.eq(thrown.errors[0].code, 'invalid'),
+    $.eq(thrown.errors[0].message, 'default exploded')
+  );
+
+  // A throwing default is collected with errors from other fields.
+  const collected = caught(() => defineConfig({
+    a: {
+      type: 'string',
+      default: () => {
+        throw new Error('boom');
+      },
+    },
+    b: { type: 'string', default: 'fine' },
+    port: { type: 'port', default: 3000 },
+  }).load(isolatedOptions({ values: { port: 99999 } })));
+
+  $.check`a throwing default joins the report`(
+    $.instanceof(collected, ConfigValidationError),
+    $.deepEquals(collected.errors.map(error => error.path), ['a', 'port']),
+    $.eq(collected.errors[0].code, 'invalid'),
+    $.eq(collected.errors[1].code, 'invalid')
   );
 });
 
@@ -672,11 +705,68 @@ aegis.test`Set`(() => {
 
   const thrown = caught(() => throwing.set('base', 50));
 
-  // A default that throws undoes the set.
+  // A default that throws is reported and the override is undone.
   $.check`a throwing dependent default rolls the set back`(
-    $.eq(thrown.message, 'the base is too large'),
+    $.instanceof(thrown, ConfigValidationError),
+    $.eq(thrown.errors[0].path, 'doubled'),
+    $.eq(thrown.errors[0].source, 'dynamic'),
+    $.eq(thrown.errors[0].code, 'invalid'),
+    $.eq(thrown.errors[0].message, 'the base is too large'),
     $.eq(throwing.get('base'), 1),
     $.eq(throwing.get('doubled'), 2)
+  );
+
+  let retriggered = false;
+  const retry = defineConfig({
+    value: {
+      type: 'string',
+      default: () => {
+        if (retriggered === true) {
+          throw new Error('later failure');
+        }
+
+        return 'ok';
+      },
+    },
+  }).load(isolatedOptions());
+  retriggered = true;
+  const failedRetry = caught(() => retry.set('value', undefined));
+
+  // Removing an override that reruns a failing default reports it and clears state.
+  $.check`set(undefined) reports a throwing default`(
+    $.instanceof(failedRetry, ConfigValidationError),
+    $.eq(failedRetry.errors[0].path, 'value'),
+    $.eq(failedRetry.errors[0].code, 'invalid'),
+    $.throwsMessage(() => retry.get('value'), 'configuration has not been loaded; call load() first')
+  );
+
+  let failRestore = false;
+  const rollback = defineConfig({
+    base: { type: 'integer', default: 1 },
+    doubled: {
+      type: 'integer',
+      default: ({ get }) => {
+        const value = get('base');
+        if (value > 10) {
+          throw new Error('the base is too large');
+        }
+        if (failRestore === true) {
+          throw new Error('restore failed');
+        }
+
+        return value * 2;
+      },
+    },
+  }).load(isolatedOptions());
+  failRestore = true;
+  const failedRollback = caught(() => rollback.set('base', 50));
+
+  // A failing rollback clears the config so it cannot look loaded.
+  $.check`a failing rollback clears the config`(
+    $.instanceof(failedRollback, ConfigValidationError),
+    $.eq(failedRollback.errors[0].path, 'doubled'),
+    $.eq(failedRollback.errors[0].message, 'restore failed'),
+    $.throwsMessage(() => rollback.get('base'), 'configuration has not been loaded; call load() first')
   );
 });
 

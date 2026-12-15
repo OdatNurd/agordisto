@@ -167,24 +167,69 @@ aegis.test`Precedence`(() => {
 
 /* Options that cannot be read, and values that fail validation. */
 aegis.test`Failures`(() => {
-  // The last word is a flag, so the error names that flag.
-  $.check`a missing string value names the option`(
-    $.throwsMessage(
-      () => load(['--port']),
-      "the '--port' option requires a value"
-    ),
-    $.throwsMessage(
-      () => load(['--name']),
-      "the '--name' option requires a value"
-    )
+  const missingPort = failure(['--port']);
+  const missingName = failure(['--name']);
+  const missingTag = failure(['--tag']);
+
+  // A missing value is an invalid value on the field, with the CLI source.
+  $.check`a missing string value is a validation error`(
+    $.instanceof(missingPort, ConfigValidationError),
+    $.eq(missingPort.errors[0].path, 'port'),
+    $.eq(missingPort.errors[0].source, 'cli:--port'),
+    $.eq(missingPort.errors[0].code, 'invalid'),
+    $.eq(missingPort.errors[0].message, "the '--port' option requires a value"),
+    $.eq(missingName.errors[0].path, 'name'),
+    $.eq(missingName.errors[0].source, 'cli:--name'),
+    $.eq(missingName.errors[0].message, "the '--name' option requires a value")
   );
 
   // An array option with no value fails the same way.
-  $.check`a missing array value names the option`(
-    $.throwsMessage(
-      () => load(['--tag']),
-      "the '--tag' option requires a value"
-    )
+  $.check`a missing array value is a validation error`(
+    $.instanceof(missingTag, ConfigValidationError),
+    $.eq(missingTag.errors[0].path, 'tags'),
+    $.eq(missingTag.errors[0].source, 'cli:--tag'),
+    $.eq(missingTag.errors[0].code, 'invalid'),
+    $.eq(missingTag.errors[0].message, "the '--tag' option requires a value")
+  );
+
+  const requiredMissing = validationError(caught(() => defineConfig({
+    port: { type: 'port', arg: 'port', required: true },
+  }).load(isolatedOptions({ argv: ['--port'] }))));
+
+  // A required field with no default gets one invalid error, not a missing one too.
+  $.check`a missing value on a required field makes one error`(
+    $.instanceof(requiredMissing, ConfigValidationError),
+    $.eq(requiredMissing.errors.length, 1),
+    $.eq(requiredMissing.errors[0].path, 'port'),
+    $.eq(requiredMissing.errors[0].source, 'cli:--port'),
+    $.eq(requiredMissing.errors[0].code, 'invalid'),
+    $.eq(requiredMissing.errors[0].message, "the '--port' option requires a value")
+  );
+
+  const collected = failure(['--port'], { values: { name: 3 } });
+
+  // A missing CLI value is collected with errors from other layers.
+  $.check`a missing CLI value joins the report`(
+    $.instanceof(collected, ConfigValidationError),
+    $.deepEquals(collected.errors.map(error => error.path), ['port', 'name']),
+    $.eq(collected.errors[0].source, 'cli:--port'),
+    $.eq(collected.errors[1].code, 'invalid')
+  );
+
+  // Schema checks normally prevent this, so mutate a descriptor to reach the
+  // defensive parseArgs() failure path and its fieldless cli record.
+  const descriptor = { type: 'string', arg: 'value', short: 'v', default: 'x' };
+  const brokenCli = defineConfig({ value: descriptor });
+  descriptor.short = 'vv';
+  const parseFailure = validationError(caught(() => brokenCli.load(isolatedOptions())));
+
+  $.check`a command line parse failure is a fieldless cli record`(
+    $.instanceof(parseFailure, ConfigValidationError),
+    $.eq(parseFailure.errors.length, 1),
+    $.eq(parseFailure.errors[0].path, ''),
+    $.eq(parseFailure.errors[0].source, 'cli'),
+    $.eq(parseFailure.errors[0].code, 'invalid'),
+    $.eq(parseFailure.errors[0].message.startsWith('cannot parse command line arguments: '), true)
   );
 
   const invalid = failure(['--port', '99999']);

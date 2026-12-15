@@ -259,6 +259,39 @@ aegis.test`Validation Errors`(() => {
     $.eq(missing.message.includes('redacted'), false)
   );
 
+  const secretDefault = caught(() => defineConfig({
+    secret: {
+      type: 'string',
+      sensitive: true,
+      default: () => {
+        throw new Error('secret detail hunter2');
+      },
+    },
+  }).load(isolatedOptions()));
+
+  // A throwing sensitive default hides its message.
+  $.check`a throwing sensitive default is redacted`(
+    $.instanceof(secretDefault, ConfigValidationError),
+    $.eq(secretDefault.errors[0].path, 'secret'),
+    $.eq(secretDefault.errors[0].code, 'invalid'),
+    $.eq(secretDefault.errors[0].message, 'invalid value (value redacted)'),
+    $.eq(secretDefault.message.includes('secret detail'), false),
+    $.eq(secretDefault.message.includes('hunter2'), false)
+  );
+
+  const secretCli = caught(() => defineConfig({
+    secret: { type: 'string', arg: 'secret', sensitive: true, required: true },
+  }).load(isolatedOptions({ argv: ['--secret'] })));
+
+  // A missing CLI value on a sensitive field follows the redaction rule.
+  $.check`a missing sensitive CLI value is redacted`(
+    $.instanceof(secretCli, ConfigValidationError),
+    $.eq(secretCli.errors[0].path, 'secret'),
+    $.eq(secretCli.errors[0].source, 'cli:--secret'),
+    $.eq(secretCli.errors[0].code, 'invalid'),
+    $.eq(secretCli.errors[0].message, 'invalid value (value redacted)')
+  );
+
   const set = load();
   const setFailure = caught(() => set.set('apiKey', 3));
 

@@ -127,9 +127,13 @@ Configuration validation failed (2 errors):
   - logging.level [env:LOG_LEVEL]: expected one of: "error", "warn", "info", "debug", received "verbose"
 ```
 
-A file that cannot be read, a required file that is missing, a command line that
-cannot be parsed, a circular default and a default that throws stop the load at
-once and are not part of that report; see [Errors](#errors).
+A file that cannot be read, a required file that is missing and a circular
+default stop the load at once and are not part of that report; see
+[Errors](#errors).
+
+A dynamic default that throws and command line errors are reported as invalid
+entries; a missing option value names its field, and a general command line
+parse failure has source `cli`.
 
 
 ## How Configuration is Resolved
@@ -927,8 +931,8 @@ application, so the config loader leaves them alone. Only fields with an `arg`
 are ever read from the command line.
 
 A string option that is given without a value (`--port` at the end of the
-command line) is reported as a missing value rather than being sent to the type
-system as the boolean `true`.
+command line) is reported as an invalid value for that field rather than being
+sent to the type system as the boolean `true`.
 
 
 ## Using agordisto in a Host Application
@@ -1093,7 +1097,9 @@ array or a `*` object, so the result is always safe for JSON output.
 A `parse` error has an empty path and names the file in `source`; a file whose
 extension has no parser is reported the same way. A parse error never contains
 text from the file: the reason from `parserError()` is shown, and any other
-message is replaced with `syntax error` unless `parseErrors: 'detail'` is set.
+message is replaced with `syntax error` unless `parseErrors: 'detail'` is set. A
+command line failure that belongs to no field has an empty path and source
+`cli`.
 
 An `unknown` error names the file and the key that does not exist. A `runtime`
 error names a file or the values object that tries to set a field the program
