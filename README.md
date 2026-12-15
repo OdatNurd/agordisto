@@ -209,7 +209,7 @@ immediately.
 | `min` / `max` | number | Bounds for a type that supports them: `string`, `number`, `integer`, `port` and `array`. |
 | `values` | array | Allowed values for an `enum`. Strings and numbers only. |
 | `items` | string | Element type for an `array`. Defaults to `'string'`. |
-| `separator` | string | Separator for a non-JSON array in an environment variable. Defaults to `','`. |
+| `separator` | string | Separator for a non-JSON array in an environment variable. Defaults to `','`. It cannot be empty or contain `\`. |
 | `protocols` | array | Allowed protocols for a `url`, each in the form `'https:'`. |
 | `allowZero` | boolean | Allows port `0`, for an OS-assigned ephemeral port. |
 | `validate` | function | Custom check. Returns `true`, or a message, or throws. |
@@ -363,21 +363,48 @@ An array in an environment variable can be:
 
 ```sh
 TAGS=a,b,c        # split on the separator, trimmed
-TAGS=a,b,         # the trailing empty item is dropped
+TAGS=a,b,         # the last empty item is kept: ['a', 'b', '']
+TAGS=,a           # the first empty item is kept: ['', 'a']
 TAGS=             # an empty array
-TAGS=[1,2,3]      # JSON5, with the item type applied to each element
+TAGS=a\,b,c       # a backslash makes the separator literal: ['a,b', 'c']
+TAGS=a\\b,c       # two backslashes make one: ['a\b', 'c']
+TAGS=["a","b"]    # JSON5: elements keep their JSON types
+NUMS=[1,2,3]      # items: 'integer' gives [1, 2, 3]
 ```
+
+Each item is trimmed. Empty items are kept, including at the start and end. A
+value that is empty or only spaces gives an empty array. A backslash before the
+separator puts the separator in the item; two backslashes give one backslash. A
+backslash before any other character stays as it is, and so does one at the end.
+The separator cannot be empty or contain a backslash.
+
+The escapes apply after `.env` parsing. Node's parser handles `.env` quoting
+first: it removes the quotes and turns `\n` inside a double-quoted value into a
+newline. It keeps `\\` as two backslashes, so they are still two when the list
+is split. Thus `TAGS="a\,b,c"` and `TAGS=a\,b,c` give the same text to the array
+layer, so both give `['a,b', 'c']`.
 
 On the command line the same field is built from repetition:
 
 ```sh
 --tag a --tag b   # ['a', 'b']
+--tag 'a\,b'      # ['a\,b']
 ```
+
+A CLI option is already one item. It is not split or unescaped.
 
 Each element is checked against `items`. A bad element names its position and
 shows the element: `at index 1: expected an integer, received "x"`. An item type
 is applied without field options, so `items: 'enum'` is rejected; an enum needs
 its own `values`. Use a custom item type for anything richer.
+
+A value that starts with `[` is JSON5. Its elements keep their JSON types and
+are checked against `items` without text coercion. So `TAGS=[1,2,3]` fails for
+string items (`at index 0: expected a string, received 1`); write
+`TAGS=["1","2","3"]` or the plain list `TAGS=1,2,3` instead. For
+`items: 'integer'`, `TAGS=[1,2,3]` gives `[1, 2, 3]`. Values from files,
+defaults, `set()` and the `values` layer keep their real types and are not
+split or coerced from text.
 
 ### Durations, networks and email
 

@@ -284,6 +284,14 @@ aegis.test`Rejects Type Specific Mistakes`(() => {
       "invalid schema: 'a' has an invalid separator"
     ),
     $.eq(
+      schemaError({ a: { type: 'array', separator: '\\' } }),
+      "invalid schema: 'a' has an invalid separator"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'array', separator: 'a\\b' } }),
+      "invalid schema: 'a' has an invalid separator"
+    ),
+    $.eq(
       schemaError({ a: { type: 'array', items: 'enum' } }),
       "invalid schema: 'a' cannot use 'enum' as an item type; an enum needs its own values"
     )

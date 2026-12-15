@@ -83,6 +83,10 @@ writeFile(filesDir, 'string.json', '{"value": 3}');
 writeFile(filesDir, 'integer.json', '{"value": "3"}');
 writeFile(filesDir, 'url.json', '{"value": "https://example.com/x"}');
 writeFile(filesDir, 'array.json', '{"value": "a,b"}');
+writeFile(filesDir, 'list.env', 'VALUE=a\\,b,c\n');
+writeFile(filesDir, 'list-quoted.env', 'VALUE="a\\,b,c"\n');
+writeFile(filesDir, 'list-quoted-double.env', 'VALUE="a\\\\,b,c"\n');
+writeFile(filesDir, 'list-newline.env', 'VALUE="a\\nb,c"\n');
 writeFile(filesDir, 'items.json', '{"value": ["a", 3]}');
 writeFile(filesDir, 'duration.json', '{"value": "1h30m"}');
 writeFile(filesDir, 'cidr.json', '{"value": "172.36.1.0/24"}');
@@ -446,25 +450,46 @@ aegis.test`Array`(() => {
   // Items are split on the separator and trimmed.
   $.check`a comma separated value is split and trimmed`(
     $.deepEquals(envValue({ type: 'array' }, 'a,b,c'), ['a', 'b', 'c']),
-    $.deepEquals(envValue({ type: 'array' }, ' a , b , '), ['a', 'b'])
+    $.deepEquals(envValue({ type: 'array' }, ' a , b '), ['a', 'b'])
   );
 
-  // A gap in the middle stays, a gap at the end is dropped.
-  $.check`empty items are kept in the middle and dropped at the end`(
+  // Empty items stay, wherever they are.
+  $.check`empty items are kept`(
     $.deepEquals(envValue({ type: 'array' }, 'a,,b'), ['a', '', 'b']),
-    $.deepEquals(envValue({ type: 'array' }, 'a,b,,'), ['a', 'b'])
+    $.deepEquals(envValue({ type: 'array' }, 'a,b,'), ['a', 'b', '']),
+    $.deepEquals(envValue({ type: 'array' }, ' a , b , '), ['a', 'b', '']),
+    $.deepEquals(envValue({ type: 'array' }, 'a,b,,'), ['a', 'b', '', ''])
+  );
+
+  // A leading separator makes an empty item too.
+  $.check`a leading separator makes an empty item`(
+    $.deepEquals(envValue({ type: 'array' }, ',a,b'), ['', 'a', 'b']),
+    $.deepEquals(envValue({ type: 'array' }, ','), ['', ''])
   );
 
   // An empty text or [] gives an empty list.
   $.check`an empty value is an empty array`(
     $.deepEquals(envValue({ type: 'array' }, ''), []),
+    $.deepEquals(envValue({ type: 'array' }, '   '), []),
     $.deepEquals(envValue({ type: 'array' }, '[]'), [])
   );
 
   // A bracketed value is read as JSON.
   $.check`JSON in the environment is parsed`(
-    $.deepEquals(envValue({ type: 'array', items: 'integer' }, '[1,2]'), [1, 2]),
+    $.deepEquals(envValue({ type: 'array', items: 'integer' }, '[1,2,3]'), [1, 2, 3]),
     $.deepEquals(envValue({ type: 'array' }, '["a","b"]'), ['a', 'b'])
+  );
+
+  // JSON elements keep their JSON types in a text value too.
+  $.check`JSON elements are not converted from text`(
+    $.eq(
+      envError({ type: 'array' }, '[1,2,3]').message,
+      'at index 0: expected a string, received 1'
+    ),
+    $.eq(
+      envError({ type: 'array', items: 'integer' }, '["1","2"]').message,
+      'at index 0: expected an integer, received "1"'
+    )
   );
 
   // Text without brackets is a plain separated list.
@@ -589,16 +614,62 @@ aegis.test`Array`(() => {
     )
   );
 
-  // A chosen separator splits the value.
-  $.check`the separator can be changed`(
-    $.deepEquals(envValue({ type: 'array', separator: ';' }, 'a;b;'), ['a', 'b'])
+  // A backslash keeps the separator or itself as literal text.
+  $.check`a backslash escapes the separator and itself`(
+    $.deepEquals(envValue({ type: 'array' }, 'a\\,b,c'), ['a,b', 'c']),
+    $.deepEquals(envValue({ type: 'array' }, 'a\\\\b,c'), ['a\\b', 'c']),
+    $.deepEquals(envValue({ type: 'array' }, 'C:\\temp,a'), ['C:\\temp', 'a']),
+    $.deepEquals(envValue({ type: 'array' }, 'a\\'), ['a\\']),
+    $.deepEquals(envValue({ type: 'array' }, '\\,a'), [',a'])
   );
 
-  // Repeated flags build the list.
+  // The escape works with a custom separator, including a longer one.
+  $.check`escapes work with a custom separator`(
+    $.deepEquals(envValue({ type: 'array', separator: ';' }, 'a\\;b;c'), ['a;b', 'c']),
+    $.deepEquals(envValue({ type: 'array', separator: '::' }, 'a\\::b::c'), ['a::b', 'c']),
+    $.deepEquals(envValue({ type: 'array', separator: ';' }, 'a\\\\;b'), ['a\\', 'b'])
+  );
+
+  // A chosen separator splits the value.
+  $.check`the separator can be changed`(
+    $.deepEquals(envValue({ type: 'array', separator: ';' }, 'a;b;'), ['a', 'b', '']),
+    $.deepEquals(envValue({ type: 'array', separator: '; ' }, 'a; b; '), ['a', 'b', '']),
+    $.deepEquals(envValue({ type: 'array', separator: ' ' }, 'a b '), ['a', 'b', ''])
+  );
+
+  // A backslash survives env file parsing and escapes the separator.
+  $.check`a backslash escape works through an env file`(
+    $.deepEquals(
+      load({ type: 'array', env: 'VALUE' }, { cwd: filesDir, envFiles: 'list.env' }).get('value'),
+      ['a,b', 'c']
+    )
+  );
+
+  // A quoted env value reaches the array layer as parsed text.
+  $.check`a quoted env value is parsed before the list is split`(
+    $.deepEquals(
+      load({ type: 'array', env: 'VALUE' }, { cwd: filesDir, envFiles: 'list-quoted.env' }).get('value'),
+      ['a,b', 'c']
+    ),
+    $.deepEquals(
+      load({ type: 'array', env: 'VALUE' }, { cwd: filesDir, envFiles: 'list-quoted-double.env' }).get('value'),
+      ['a\\', 'b', 'c']
+    ),
+    $.deepEquals(
+      load({ type: 'array', env: 'VALUE' }, { cwd: filesDir, envFiles: 'list-newline.env' }).get('value'),
+      ['a\nb', 'c']
+    )
+  );
+
+  // Repeated flags build the list. Each option is one item, without unescaping.
   $.check`the command line repeats the option`(
     $.deepEquals(
       value({ type: 'array', arg: 'value' }, { argv: ['--value', 'a', '--value', 'b'] }),
       ['a', 'b']
+    ),
+    $.deepEquals(
+      value({ type: 'array', arg: 'value' }, { argv: ['--value', 'a\\,b', '--value', 'c'] }),
+      ['a\\,b', 'c']
     ),
     $.deepEquals(
       value({ type: 'array', arg: 'value' }, { argv: ['--value', 'only'] }),
