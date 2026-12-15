@@ -56,6 +56,18 @@ aegis.test`Reading Values`(() => {
   $.check`a value with spaces survives`(
     $.eq(load(['--name', 'a b']).get('name'), 'a b')
   );
+
+  // A custom type name can coincide with an Object.prototype key.
+  const custom = defineConfig({
+    value: { type: 'toString', arg: 'value' },
+  }, {
+    types: { toString: { coerce: value => `<${value}>` } },
+  }).load(isolatedOptions({ argv: ['--value', 'ok'] }));
+
+  $.check`a custom type name works as an option`(
+    $.eq(custom.get('value'), '<ok>'),
+    $.eq(custom.source('value'), 'cli:--value')
+  );
 });
 
 
