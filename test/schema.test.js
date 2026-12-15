@@ -301,7 +301,36 @@ aegis.test`Rejects Type Specific Mistakes`(() => {
     ),
     $.eq(
       schemaError({ a: { type: 'url', protocols: [''] } }),
-      "invalid schema: 'a' has an invalid protocol"
+      "invalid schema: 'a' has an invalid protocol '' (expected a lowercase scheme followed by a colon, such as 'https:')"
+    )
+  );
+
+  // A protocol has the form of URL.protocol: a lowercase scheme and a colon.
+  // A typo fails when the config is defined, not on the first load.
+  $.check`protocols have the URL form`(
+    $.eq(
+      schemaError({ a: { type: 'url', protocols: ['https'] } }),
+      "invalid schema: 'a' has an invalid protocol 'https' (expected a lowercase scheme followed by a colon, such as 'https:')"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'url', protocols: ['HTTPS:'] } }),
+      "invalid schema: 'a' has an invalid protocol 'HTTPS:' (expected a lowercase scheme followed by a colon, such as 'https:')"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'url', protocols: ['https::'] } }),
+      "invalid schema: 'a' has an invalid protocol 'https::' (expected a lowercase scheme followed by a colon, such as 'https:')"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'url', protocols: [3] } }),
+      "invalid schema: 'a' has an invalid protocol '3' (expected a lowercase scheme followed by a colon, such as 'https:')"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'url', protocols: ['https:', 'https:'] } }),
+      "invalid schema: 'a' has a duplicate protocol 'https:'"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'url', protocols: ['http:', 'https:'] } }),
+      undefined
     )
   );
 

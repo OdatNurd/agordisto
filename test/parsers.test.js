@@ -65,6 +65,12 @@ writeFile(dir, 'top.json', '[1, 2, 3]');
 writeFile(dir, 'group.json5', "{ logging: 'nope' }");
 writeFile(dir, 'unknown.json5', '{ nope: 1, logging: { nope: 2 } }');
 writeFile(dir, 'star.json5', '{ meta: { a: 1, b: [2] } }');
+writeFile(dir, 'bom.json5', "\uFEFF{ name: 'bom-json5' }");
+writeFile(dir, 'bom.yaml', '\uFEFFname: bom-yaml\n');
+writeFile(dir, 'bom-only.json5', '\uFEFF');
+writeFile(dir, 'mid-bom.json5', "{ name: 'a\uFEFFb' }");
+writeFile(dir, 'value.bomtext', '\uFEFFname=bomtext\n');
+writeFile(dir, 'mid-bom.bomtext', 'name=a\uFEFFb\n');
 writeFile(dir, 'custom.toml', 'name = toml\n');
 writeFile(dir, 'value.ini', 'name=ini\n');
 writeFile(dir, 'noext', '{}');
@@ -198,6 +204,52 @@ aegis.test`File Formats`(() => {
       load({ files: [{ path: 'base.json5', required: true }] }).get('port'),
       8000
     )
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* A UTF-8 byte order mark at the start of a file is not part of the text. */
+aegis.test`Byte Order Mark`(() => {
+  // The built-in parsers read files saved with a BOM.
+  $.check`a leading byte order mark is removed for the built-in parsers`(
+    $.eq(load({ files: ['bom.json5'] }).get('name'), 'bom-json5'),
+    $.eq(load({ files: ['bom.yaml'] }).get('name'), 'bom-yaml')
+  );
+
+  // A file of only a BOM counts as empty and is skipped.
+  $.check`a file that holds only a byte order mark is empty`(
+    $.eq(load({ files: ['bom-only.json5'] }).get('name'), 'default')
+  );
+
+  // Only the mark at the start is removed.
+  $.check`a byte order mark inside a value is kept`(
+    $.eq(load({ files: ['mid-bom.json5'] }).get('name'), 'a\uFEFFb')
+  );
+
+  // A custom parser sees the same clean text as a built-in parser.
+  const seen = [];
+  const observer = text => {
+    seen.push(text);
+    return { name: text.split('=')[1].trim() };
+  };
+
+  const config = defineConfig(schema, { parsers: { '.bomtext': observer } });
+  config.load(isolatedOptions({
+    cwd: dir,
+    files: ['value.bomtext', 'mid-bom.bomtext'],
+  }));
+
+  $.check`a custom parser receives text without the leading byte order mark`(
+    $.eq(seen[0], 'name=bomtext\n'),
+    $.eq(seen[0].charCodeAt(0) === 0xFEFF, false),
+    $.eq(config.get('name'), 'a\uFEFFb')
+  );
+
+  $.check`a byte order mark inside the text reaches a custom parser`(
+    $.eq(seen[1], 'name=a\uFEFFb\n')
   );
 });
 

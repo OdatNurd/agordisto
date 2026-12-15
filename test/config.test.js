@@ -694,6 +694,7 @@ aegis.test`Load Controls`(() => {
     $.throwsMessage(() => load({ env: null }), 'env must be an object'),
     $.throwsMessage(() => load({ env: [] }), 'env must be an object'),
     $.throwsMessage(() => load({ populateProcessEnv: 'yes' }), 'populateProcessEnv must be a boolean'),
+    $.throwsMessage(() => load({ expandEnv: 'yes' }), 'expandEnv must be a boolean'),
     $.throwsMessage(() => load({ parseCli: 'yes' }), 'parseCli must be a boolean'),
     $.throwsMessage(() => load({ onWarn: 3 }), 'onWarn must be a function'),
     $.throwsMessage(() => load({ cwd: '' }), 'cwd must be a non-empty string'),

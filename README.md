@@ -217,6 +217,11 @@ immediately.
 The `env`, `arg` and `short` wiring must be unique across the whole schema or a
 collion error will be reported.
 
+A `protocols` entry is compared with `URL.protocol` as it is. Each entry must be
+a lowercase scheme followed by a colon, such as `'https:'`, and an entry may
+appear only once. An entry without the colon, or with an uppercase letter, is an
+error when the config is defined, not on the first load.
+
 
 ### Dynamic defaults
 
@@ -548,6 +553,11 @@ The built-in formats are:
 `.json` uses the JSON5 parser on purpose, so comments and trailing commas work
 in either extension.
 
+Files are read as UTF-8. One leading byte order mark (U+FEFF, the bytes `EF BB
+BF`) is removed before parsing. A `.json5` or `.yaml` file saved with a BOM
+therefore works, and a file that holds only a BOM counts as empty. A parser
+never sees the mark; a U+FEFF anywhere else in the file is kept as content.
+
 A non-empty file must contain an object at the top level; an empty file, one
 that is only whitespace, or one that parses to `null`, is skipped. Nested
 objects map to groups, and a dotted key such as `'logging.level'` names a field
@@ -572,10 +582,12 @@ config.load({
 `parsers` option of `defineConfig()` adds or replaces one for a single instance.
 The extension is normalized, so `'toml'` and `'.TOML'` name the same parser.
 
-The parser receives the file contents and must return an object. It is not
-called for an empty file, or one that is only whitespace: the file is skipped
-before the parser runs. `smol-toml` is not a dependency of this package; install
-it if you want TOML.
+The parser receives the file contents as UTF-8 text and must return an object.
+One leading byte order mark (U+FEFF) has already been removed, so a custom
+parser does not have to handle a BOM. The parser is not called for an empty
+file, or one that is only whitespace: the file is skipped before the parser
+runs. `smol-toml` is not a dependency of this package; install it if you want
+TOML.
 
 ```js
 import { registerParser } from '@odatnurd/agordisto';
@@ -642,6 +654,10 @@ config.load({
   cwd: process.cwd(),
 });
 ```
+
+Env files are read as UTF-8. One leading byte order mark (U+FEFF, the bytes `EF
+BB BF`) is removed before parsing, so the first variable works in a file saved
+with a BOM.
 
 By default the values are also copied into the target environment, which is
 `process.env`, so that another library in the same process can read them. Set
@@ -722,8 +738,140 @@ afterwards, stay protected.
 This avoids the classic `dotenv` surprise where the first file blocks the second
 one.
 
-Other options: `cwd` (the base for relative filenames) and `env` (the target
-object; it defaults to `process.env`).
+Other options: `cwd` (the base for relative filenames), `env` (the target
+object; it defaults to `process.env`) and `expandEnv` (expand variable
+references in file values; off by default).
+
+
+### Variable references
+
+A `.env` value can refer to another variable with `${NAME}`. Expansion is off by
+default, because a value can hold a dollar sign that is not a reference. Turn it
+on with `expandEnv: true` on `load()` or `loadEnv()`:
+
+```sh
+# .env
+SUB=api
+NAME=${SUB}
+HOST=${NAME}.example.com
+```
+
+```js
+loadEnv('.env', { expandEnv: true });   // NAME is 'api', HOST is 'api.example.com'
+
+config.load({ expandEnv: true });       // the same, during load()
+```
+
+When `expandEnv` is false, every value stays exactly as it is.
+
+The syntax:
+
+- `${NAME}` inserts the value of `NAME`.
+- `${NAME:-default}` inserts `default` when `NAME` is unset or empty. This is
+  the shell and `dotenv-expand` rule: a value that is `''` takes the default for
+  `:-`, but a plain `${NAME}` still inserts `''`.
+- The default can be empty (`${NAME:-}`) and can hold nested references and `$$`
+  escapes. Braces inside a default must pair, and the closing `}` is the one
+  that matches the opening `${`. So `${NAME:-${OTHER} more}` inserts the value
+  of `OTHER` followed by ` more` when `NAME` is unset or empty, and
+  `${NAME:-$${OTHER} more}` inserts the literal text `${OTHER} more`. Brace
+  pairing in a default is always checked. The default text is scanned only when
+  it is used, so other errors in an unused default do not stop the load.
+- A default must use `:-`. A plain `:` (`${NAME:3000}`), `:+` (`${NAME:+alt}`)
+  and the `dotenv-expand` form `${NAME-default}` are refused. The error names
+  the referenced variable, the variable that holds the reference, and asks for
+  `:-`. These forms fail loudly on purpose: read as a plain `:` default,
+  `${NAME:-3000}` would quietly become the text `-3000`.
+- A name starts with a letter or `_`, followed by letters, digits or `_`.
+- `$$` writes one literal `$`, so `$${NAME}` gives the literal text `${NAME}`.
+  This escape applies to file values and to a default when it is used, so
+  `${NAME:-$$}` gives `$` and `${NAME:-$${OTHER}}` gives the literal text
+  `${OTHER}`.
+- A bare `$NAME` and a lone `$` stay as written. Only `${` starts a reference.
+- A value is scanned once, from left to right. The result is not scanned again.
+- Forward references work. `A=${B} in A`, `B=${C} in B` and `C=BOOBS` give `A` =
+  `BOOBS in B in A`.
+- Several files are merged first, so a later file wins before any expansion. A
+  key in one file can refer to a key in another file.
+
+The source of a reference is the value that will be in effect after the file is
+applied to the target environment:
+
+1. If the file defines the name and the target environment will not keep an
+   external value for it, the file value is used. References in it are resolved
+   too.
+2. Else, if the target environment has a value for the name, that value is used
+   as literal text.
+3. Else the name has no value.
+
+If the value is missing or empty and the reference has a default, the default
+is used. Otherwise a missing value is an error.
+
+A reference to the variable that holds it uses the environment and the default,
+not the file value, because the file value is the text that holds the reference.
+So `PORT=${PORT:-3000}` gives `3000` when `PORT` is not set or is empty, and
+`PORT=${PORT}` is an error when `PORT` is unset.
+
+Here too the external value comes first when it stays in effect and is not
+empty: with `PORT=/run/app.sock` set, `PORT=${PORT:-3000}` gives
+`/run/app.sock`. An empty external value is still protected: it wins over the
+file value in the environment and in `load()`, so with `PORT=''` the file value
+in `parsed` is `3000`, but the environment keeps `''`.
+
+Remove `PORT`, or use `override: true` in `loadEnv()`, to apply the default. A
+cycle between two variables, like `A=${B}` and `B=${A:-x}`, is still an error
+even though one of the two references has a default.
+
+The target environment is the `env` option, which is `process.env` by default. A
+key that holds `undefined` counts as not set; a key that holds `''` counts as a
+value. The environment does not keep an external value when the key has no
+value, when `override: true` is set, or when an earlier call wrote the value and
+nothing changed since. Otherwise the external value is protected and is used as
+literal text. In `load()`, `override` is always `false`.
+
+An external value is inserted as it is and is not scanned for further
+references. Default text is scanned when it is used, with the same rules. Every
+file value is expanded, even when the environment already has that name and the
+file value will not be applied. A bad reference in such a value still fails the
+call.
+
+`loadEnv()` and `load()` can be called again with the same environment. A value
+that an earlier call wrote and nothing changed since is replaceable: the new
+file value is used, for the field and for any reference to it. A value that was
+in the environment before the first call, or that the application changed after
+we wrote it, stays protected and is used as literal text. In `load()` with
+`populateProcessEnv: false`, the file values are not written to the environment,
+so an external value stays effective and a reference uses it.
+
+Expansion happens once, inside the `loadEnv()` call or the `.env` step of
+`load()`. The target environment is copied when that step starts, before any
+reference is resolved, so a later change to `process.env` cannot change the
+result. `get()`, `set()` and `validate()` never expand anything. A new `load()`
+or `loadEnv()` call makes a new copy.
+
+Each file key is resolved once and the result is cached, so a shared dependency
+is expanded once. A cycle fails with the path, as in `env reference cycle: A ->
+B -> A`. A reference to the variable that holds it is not a cycle when the
+environment has a value or the reference has a default. A long chain works, but
+each link uses one level of the JavaScript call stack, so an extremely long
+chain can fail with a stack overflow error.
+
+A reference that cannot resolve stops the load with a plain `Error`, before
+anything is written to the target environment. The message names the variables
+or shows the bad reference text, and never shows a resolved value:
+
+- `env reference 'MISSING' in 'HOST' has no value`
+- `env reference cycle: A -> B -> A`
+- `unclosed env reference in 'HOST'`
+- `empty env reference in 'HOST'`
+- `invalid env reference 'B x' in 'HOST'`
+- `env reference 'B' in 'A' uses ':'; use ':-' for a default`
+- `env reference 'B' in 'A' uses ':+'; use ':-' for a default`
+- `env reference 'B' in 'A' uses '-'; use ':-' for a default`
+
+`loadEnv()` returns the expanded values in `parsed` and writes those values to
+the target environment.
+
 
 ## Command Line Arguments
 
@@ -925,6 +1073,9 @@ error names a file or the values object that tries to set a field the program
 derives from its context. A value that resolves into a sensitive field is never
 shown.
 
+A `.env` reference that cannot resolve also stops the load at once and is not
+part of this report; see [Variable references](#variable-references).
+
 ```js
 import { ConfigValidationError } from '@odatnurd/agordisto';
 
@@ -986,9 +1137,13 @@ export function loadEnv(files = '.env', options = {}) {}
 ```
 
 Load one or more `.env` files into the target environment and return `{
-loadedFiles, parsed }`. Options are `override`, `required`, `cwd` and `env`. A
-file may also be given as `{ path, required }`; the flag on the entry wins over
-the option.
+loadedFiles, parsed }`. Options are `override`, `required`, `cwd`, `env` and
+`expandEnv`.
+
+A file may also be given as `{ path, required }`; the flag on the entry wins
+over the option. With `expandEnv: true`, `${NAME}` and `${NAME:-default}`
+references in the file values are expanded before the values are returned and
+applied; see [Variable references](#variable-references).
 
 ---
 
@@ -1107,6 +1262,7 @@ The aggregated error described in [Errors](#errors).
 | `envFiles` | `'.env'` | `.env` files, or `{ path, required }` entries; `false` turns this off. |
 | `populateProcessEnv` | `true` | Copy `.env` values into the target environment. Set to `false` to leave it unchanged. |
 | `env` | `process.env` | The environment object to read (and mirror into). |
+| `expandEnv` | `false` | Expand `${NAME}` and `${NAME:-default}` references in `.env` values. See [Variable references](#variable-references). |
 | `argv` | `process.argv.slice(2)` | The arguments to parse. |
 | `parseCli` | `true` | Set to `false` to ignore the command line. |
 | `strict` | `'error'` | Unknown keys in a file: `error`, `warn` or `ignore`. |
