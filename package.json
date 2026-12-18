@@ -16,7 +16,9 @@
     ".": "./lib/index.js"
   },
   "scripts": {
+    "demo": "pnpm --dir demo-site dev",
     "test": "aegis -c test/aegis.config.js",
+    "lint": "eslint \"lib/**/*.js\" \"test/**/*.js\" \"eslint.config.js\" --max-warnings=0",
     "check:security": "pnpm audit"
   },
   "files": [
@@ -39,7 +41,11 @@
     "yaml": "^2.7.0"
   },
   "devDependencies": {
-    "@axel669/aegis": "^0.4.0"
+    "@axel669/aegis": "^0.4.0",
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^6.1.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
   },
   "packageManager": "pnpm@11.28.13"
 }

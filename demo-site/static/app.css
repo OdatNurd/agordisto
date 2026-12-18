@@ -1,0 +1,1534 @@
+/* Application styles for the Agordisto browser playground.
+ *
+ * Colours, spacing, type, radii, borders and shadows all come from the Web
+ * Awesome Awesome theme's design tokens. Layout widths and media-query
+ * breakpoints are the only local measurements.
+ *
+ * The theme classes live on <html> (wa-theme-awesome wa-palette-bright
+ * wa-brand-blue plus wa-light or wa-dark), so every token resolves for the
+ * active colour scheme. */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-block-size: 100vh;
+  font-family: var(--wa-font-family-body);
+  font-weight: var(--wa-font-weight-body);
+  font-size: var(--wa-font-size-m);
+  line-height: var(--wa-line-height-normal);
+  background: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--wa-font-family-heading);
+  font-weight: var(--wa-font-weight-heading);
+  line-height: var(--wa-line-height-condensed);
+  color: var(--wa-color-text-normal);
+}
+
+p {
+  margin: 0;
+}
+
+code, pre {
+  font-family: var(--wa-font-family-code);
+}
+
+a {
+  color: var(--wa-color-text-link);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Shell                                                                      */
+/* -------------------------------------------------------------------------- */
+
+.app-shell {
+  min-block-size: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.site-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 10;
+  background: var(--wa-color-surface-raised);
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-border-normal);
+  box-shadow: var(--wa-shadow-s);
+}
+
+.header-inner {
+  max-inline-size: 90rem;
+  margin-inline: auto;
+  padding-block: var(--wa-space-xs);
+  padding-inline: var(--wa-space-l);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wa-space-m);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  flex: none;
+  color: var(--wa-color-text-normal);
+  border-radius: var(--wa-border-radius-m);
+}
+
+.brand:hover {
+  text-decoration: none;
+}
+
+.brand-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: calc(var(--wa-space-l) * 1.25);
+  block-size: calc(var(--wa-space-l) * 1.25);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-brand-fill-quiet);
+  color: var(--wa-color-brand-on-quiet);
+  border: var(--wa-border-width-s) solid var(--wa-color-brand-border-quiet);
+}
+
+.brand-mark svg {
+  inline-size: var(--wa-space-m);
+  block-size: var(--wa-space-m);
+}
+
+.brand-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  line-height: var(--wa-line-height-condensed);
+}
+
+.brand-name {
+  font-family: var(--wa-font-family-heading);
+  font-size: var(--wa-font-size-l);
+  font-weight: var(--wa-font-weight-heading);
+  white-space: nowrap;
+}
+
+.brand-version {
+  flex: none;
+  font-weight: var(--wa-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  flex: none;
+}
+
+.header-actions wa-button::part(base) {
+  block-size: auto;
+  min-block-size: 0;
+  padding-block: var(--wa-space-2xs);
+  line-height: var(--wa-line-height-condensed);
+}
+
+.header-actions wa-button::part(label) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+}
+
+.header-actions wa-button svg {
+  inline-size: calc(var(--wa-font-size-m) * 1.125);
+  block-size: calc(var(--wa-font-size-m) * 1.125);
+  flex: none;
+}
+
+.page {
+  flex: 1 1 auto;
+  inline-size: 100%;
+  max-inline-size: 90rem;
+  margin-inline: auto;
+  padding-block: var(--wa-space-m) var(--wa-space-2xl);
+  padding-inline: var(--wa-space-l);
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-m);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Introduction                                                               */
+/* -------------------------------------------------------------------------- */
+
+.intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--wa-space-l);
+}
+
+.intro-copy {
+  flex: 1 1 36rem;
+  max-inline-size: 72ch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+}
+
+.intro-copy h1 {
+  font-size: var(--wa-font-size-xl);
+}
+
+.intro-lede,
+.panel-sub,
+.inline-hint,
+.callout-hint,
+.console-empty {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+}
+
+.intro-lede code,
+.panel-sub code,
+.inline-hint code,
+.code-editor-hint code,
+.empty-inline code,
+.empty-state code,
+.callout-hint code,
+.callout-message code {
+  font-size: var(--wa-font-size-xs);
+  color: var(--wa-color-text-normal);
+  background: var(--wa-color-surface-lowered);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-s);
+  padding-block: var(--wa-space-3xs);
+  padding-inline: var(--wa-space-2xs);
+}
+
+.intro-lede strong {
+  color: var(--wa-color-text-normal);
+  font-weight: var(--wa-font-weight-bold);
+}
+
+.saved-input-warning {
+  flex: 0 1 24rem;
+  min-inline-size: 15rem;
+  max-inline-size: 24rem;
+  padding-block: var(--wa-space-2xs);
+  padding-inline: var(--wa-space-s);
+  border: var(--wa-border-width-s) solid var(--wa-color-warning-border-normal);
+  border-inline-start-width: calc(var(--wa-border-width-s) * 3);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-warning-fill-quiet);
+  color: var(--wa-color-text-normal);
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-semibold);
+  line-height: var(--wa-line-height-normal);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Workbench and panels                                                       */
+/* -------------------------------------------------------------------------- */
+
+.workbench {
+  /* Web Awesome's form controls default to a roomy height and padding. Use
+   * shorter compact controls inside the workbench only; the site header keeps
+   * its own sizing. */
+  --wa-form-control-height: var(--wa-space-xl);
+  --wa-form-control-padding-inline: var(--wa-space-s);
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: var(--wa-space-l);
+  align-items: start;
+}
+
+.input-column,
+.output-column {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.workbench-panel {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.panel {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-m);
+  padding: var(--wa-space-m);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-l);
+  background: var(--wa-color-surface-raised);
+  box-shadow: var(--wa-shadow-s);
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--wa-space-xs);
+}
+
+.switch-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  padding-block-start: var(--wa-space-3xs);
+  padding-inline-end: var(--wa-space-xs);
+  flex: none;
+}
+
+.pane-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--wa-space-s);
+  min-inline-size: 0;
+}
+
+.pane-head > .panel-sub {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+
+.pane-body,
+.tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-m);
+  min-inline-size: 0;
+}
+
+.input-layers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-m);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Saved-items menu                                                           */
+/* -------------------------------------------------------------------------- */
+
+.saved-menu {
+  display: inline-flex;
+  align-items: center;
+}
+
+.saved-dropdown {
+  display: inline-block;
+}
+
+wa-button.saved-trigger::part(label) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+}
+
+.saved-trigger-icon {
+  inline-size: calc(var(--wa-font-size-m) * 1.125);
+  block-size: calc(var(--wa-font-size-m) * 1.125);
+  flex: none;
+}
+
+.saved-trigger-label,
+.saved-item-label {
+  max-inline-size: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-item-label {
+  display: block;
+}
+
+.saved-dropdown wa-divider {
+  margin-block: var(--wa-space-2xs);
+}
+
+wa-dialog.saved-dialog {
+  --width: min(26rem, calc(100vw - 2rem));
+}
+
+.saved-dialog-message {
+  color: var(--wa-color-text-normal);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--wa-space-xs);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Web Awesome components                                                     */
+/* -------------------------------------------------------------------------- */
+
+/* Preserve the casing of field types, sources and status text. */
+wa-badge::part(badge) {
+  text-transform: none;
+}
+
+wa-badge.status-pill::part(badge) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+}
+
+.status-spinner {
+  font-size: var(--wa-font-size-2xs);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Web Awesome form controls                                                  */
+/* -------------------------------------------------------------------------- */
+
+wa-input.full-width,
+wa-textarea.editor,
+wa-select.full-width {
+  inline-size: 100%;
+}
+
+wa-textarea.editor::part(textarea) {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+  tab-size: 2;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+/* -------------------------------------------------------------------------- */
+/* CodeMirror editors                                                         */
+/* -------------------------------------------------------------------------- */
+
+/* The frame matches the Web Awesome textarea border, background, label and
+ * hint spacing. Its height follows the rows prop so the swap from the fallback
+ * textarea does not move the page. All colours and spacing use WA tokens. */
+.code-editor-field {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.code-editor-label {
+  margin-block-end: calc(var(--wa-space-2xs) + var(--wa-space-3xs));
+}
+
+.code-editor-hint {
+  margin-block-start: calc(var(--wa-space-2xs) + var(--wa-space-3xs));
+}
+
+wa-textarea > .code-editor-hint {
+  margin-block-start: 0;
+}
+
+.code-editor-frame {
+  inline-size: 100%;
+  block-size: calc(
+    var(--code-editor-rows, 10) * var(--wa-font-size-s) * var(--wa-line-height-normal)
+    + var(--wa-space-xl)
+    + var(--wa-border-width-s)
+  );
+  border: var(--wa-form-control-border-width) var(--wa-form-control-border-style) var(--wa-form-control-border-color);
+  border-radius: var(--wa-form-control-border-radius);
+  background: var(--wa-form-control-background-color);
+  overflow: hidden;
+  resize: vertical;
+}
+
+.code-editor-frame:focus-within {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+.code-editor {
+  block-size: 100%;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.code-editor .cm-editor {
+  block-size: 100%;
+  background: transparent;
+  color: var(--wa-color-text-normal);
+}
+
+.code-editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.code-editor .cm-editor .cm-scroller {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+}
+
+.code-editor .cm-editor .cm-content {
+  padding-block: var(--wa-space-s);
+  padding-inline: var(--wa-space-2xs) var(--wa-space-m);
+}
+
+.code-editor .cm-editor .cm-line {
+  padding-inline: 0;
+}
+
+.code-editor .cm-editor .cm-gutters {
+  background: var(--wa-color-surface-lowered);
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-xs);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-gutters.cm-gutters-before {
+  border-inline-end: none;
+}
+
+.code-editor .cm-editor .cm-lineNumbers {
+  border-inline-end: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+}
+
+.code-editor .cm-editor .cm-lineNumbers .cm-gutterElement {
+  min-inline-size: 0;
+  padding-inline: var(--wa-space-xs);
+}
+
+/* The fold gutter follows the line-number separator. Match the editor
+ * background, size the column for a clear centered marker, and keep the code
+ * close to the marker. */
+.code-editor .cm-editor .cm-foldGutter {
+  background: var(--wa-form-control-background-color);
+  inline-size: calc(var(--wa-space-xl) - var(--wa-space-2xs));
+}
+
+.code-editor .cm-editor .cm-foldGutter .cm-gutterElement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.code-editor .cm-editor .cm-foldGutter .cm-foldMarker {
+  display: block;
+  inline-size: var(--wa-font-size-m);
+  block-size: var(--wa-font-size-m);
+  color: var(--wa-color-text-quiet);
+  cursor: pointer;
+}
+
+.code-editor .cm-editor .cm-foldGutter .cm-gutterElement:hover .cm-foldMarker {
+  color: var(--wa-color-text-normal);
+}
+
+.code-editor .cm-editor .cm-foldGutter .cm-activeLineGutter {
+  background: transparent;
+}
+
+/* The selection layer sits below the text, so the active line stays clear. An
+ * opaque fill here would hide a selection on the cursor line. The gutter still
+ * marks the active line. */
+.code-editor .cm-editor .cm-activeLine {
+  background: transparent;
+}
+
+.code-editor .cm-editor .cm-lineNumbers .cm-activeLineGutter {
+  background: var(--wa-color-surface-raised);
+  color: var(--wa-color-text-normal);
+}
+
+.code-editor .cm-editor .cm-cursor,
+.code-editor .cm-editor .cm-dropCursor {
+  border-inline-start-color: var(--wa-color-text-normal);
+}
+
+.code-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+.code-editor .cm-editor > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+.code-editor .cm-content ::selection {
+  background: color-mix(in oklab, var(--wa-color-focus) 32%, transparent);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-matchingBracket {
+  background: var(--wa-color-brand-fill-normal);
+  outline: var(--wa-border-width-s) solid var(--wa-color-brand-border-normal);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-nonmatchingBracket {
+  background: var(--wa-color-danger-fill-quiet);
+  color: var(--wa-color-danger-on-quiet);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-specialChar {
+  color: var(--wa-color-danger-on-quiet);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panels {
+  background: var(--wa-color-surface-lowered);
+  color: var(--wa-color-text-normal);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search,
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-dialog {
+  padding: var(--wa-space-xs) calc(var(--wa-space-s) + var(--wa-space-xl) + var(--wa-space-xs)) var(--wa-space-xs) var(--wa-space-s);
+  border-block-start: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  font-family: var(--wa-font-family-body);
+  font-size: var(--wa-font-size-xs);
+  line-height: var(--wa-line-height-normal);
+}
+
+/* Lay the find and replace controls out in two centered rows. */
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-s) var(--wa-space-xs);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search > * {
+  margin: 0;
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search br {
+  flex: 0 0 100%;
+  block-size: 0;
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search label,
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-dialog label {
+  font-size: var(--wa-font-size-xs);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wa-space-3xs);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel .cm-textfield {
+  inline-size: 12rem;
+  max-inline-size: 100%;
+  block-size: var(--wa-space-xl);
+  padding-block: 0;
+  padding-inline: var(--wa-space-xs);
+  color: var(--wa-color-text-normal);
+  background: var(--wa-color-surface-default);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-normal);
+  border-radius: var(--wa-border-radius-s);
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-xs);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel .cm-textfield:focus {
+  outline: var(--wa-focus-ring);
+  outline-offset: var(--wa-focus-ring-offset);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel .cm-button {
+  block-size: var(--wa-space-xl);
+  padding-block: 0;
+  padding-inline: var(--wa-space-xs);
+  color: var(--wa-color-text-normal);
+  background: var(--wa-color-surface-raised);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-normal);
+  border-radius: var(--wa-border-radius-s);
+  font: inherit;
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel .cm-button:hover {
+  background: var(--wa-color-brand-fill-quiet);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search [name="close"],
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-dialog .cm-dialog-close {
+  inset-block-start: var(--wa-space-xs);
+  inset-inline-end: var(--wa-space-s);
+  inline-size: var(--wa-space-xl);
+  block-size: var(--wa-space-xl);
+  padding: 0;
+  color: var(--wa-color-text-normal);
+  background: var(--wa-color-surface-raised);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-normal);
+  border-radius: var(--wa-border-radius-s);
+  font-size: var(--wa-font-size-m);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search [name="close"]:hover,
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-dialog .cm-dialog-close:hover {
+  background: var(--wa-color-brand-fill-quiet);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-panel.cm-search input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--wa-color-brand-fill-normal);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-searchMatch {
+  background: var(--wa-color-warning-fill-quiet);
+  outline: var(--wa-border-width-s) solid var(--wa-color-warning-border-quiet);
+}
+
+.code-editor-frame .code-editor .cm-editor .cm-searchMatch.cm-searchMatch-selected {
+  background: var(--wa-color-warning-fill-normal);
+  outline-color: var(--wa-color-warning-border-normal);
+}
+
+wa-input.mono-field::part(input) {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-s);
+}
+
+wa-textarea::part(form-control-label),
+wa-input::part(form-control-label),
+wa-select::part(form-control-label),
+.code-editor-label {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-xs);
+  font-weight: var(--wa-font-weight-semibold);
+  line-height: var(--wa-line-height-condensed);
+}
+
+wa-textarea::part(hint),
+.code-editor-hint,
+.field-doc {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-xs);
+  line-height: var(--wa-line-height-normal);
+}
+
+/* Row controls in the environment editor get an accessible label in the shadow
+ * root, but no visible label above each box. Keep the host positioned so the
+ * hidden absolute label stays inside its scroll container. */
+.sr-label {
+  position: relative;
+}
+
+.sr-label::part(form-control-label) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Environment rows                                                           */
+/* -------------------------------------------------------------------------- */
+
+.env-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-xs);
+}
+
+.env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) auto;
+  gap: var(--wa-space-xs);
+  align-items: center;
+}
+
+.env-row wa-input {
+  min-inline-size: 0;
+}
+
+.env-remove-icon {
+  inline-size: var(--wa-space-m);
+  block-size: var(--wa-space-m);
+  flex: none;
+}
+
+.empty-inline,
+.empty-state {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+  border: var(--wa-border-width-s) dashed var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-lowered);
+}
+
+.empty-inline {
+  padding: var(--wa-space-s);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Command line                                                               */
+/* -------------------------------------------------------------------------- */
+
+.cli-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+  min-block-size: calc(var(--wa-space-l) * 2);
+  padding-block: var(--wa-space-xs);
+  padding-inline: var(--wa-space-s);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-lowered);
+}
+
+.cli-preview-label {
+  font-size: var(--wa-font-size-2xs);
+  font-weight: var(--wa-font-weight-bold);
+  line-height: var(--wa-line-height-condensed);
+  color: var(--wa-color-text-quiet);
+  padding-inline-end: var(--wa-space-3xs);
+}
+
+wa-badge.token-chip {
+  padding-block: var(--wa-space-3xs);
+  padding-inline: var(--wa-space-xs);
+  line-height: var(--wa-line-height-condensed);
+}
+
+wa-badge.token-chip::part(badge) {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-condensed);
+}
+
+.inline-error {
+  color: var(--wa-color-text-normal);
+  background: var(--wa-color-danger-fill-quiet);
+  border: var(--wa-border-width-s) solid var(--wa-color-danger-border-quiet);
+  border-radius: var(--wa-border-radius-s);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+  padding-block: var(--wa-space-3xs);
+  padding-inline: var(--wa-space-xs);
+}
+
+.tab-pane.options-pane {
+  gap: var(--wa-space-s);
+}
+
+.option-switch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-2xs);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Results                                                                    */
+/* -------------------------------------------------------------------------- */
+
+.results-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-s);
+  flex: none;
+  min-inline-size: 0;
+}
+
+wa-callout.error-callout,
+wa-callout.warning-callout {
+  display: block;
+  inline-size: 100%;
+}
+
+.callout-body,
+.field-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+}
+
+.callout-body strong {
+  font-weight: var(--wa-font-weight-bold);
+}
+
+.callout-message {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+}
+
+.issue-list,
+.warning-list {
+  margin: 0;
+  padding-inline-start: var(--wa-space-l);
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-3xs);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+}
+
+.issue-list li,
+.warning-list li {
+  overflow-wrap: anywhere;
+}
+
+.issue-path {
+  font-weight: var(--wa-font-weight-bold);
+}
+
+.issue-source {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-2xs);
+}
+
+.results-panel,
+.input-panel {
+  container-type: inline-size;
+}
+
+.results-tabs-wrap,
+.workbench-tabs-wrap,
+.schema-editor {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.results-tabs-wrap > .status-pill {
+  align-self: flex-end;
+  margin-block-end: var(--wa-space-xs);
+}
+
+/* Overlay the status pill on the tab row only when the panel is wide enough for
+ * the four tabs and the longest status text. Narrow panels and larger text
+ * settings fall back to a separate right-aligned row above the tabs. */
+@container (min-width: 27rem) {
+  .results-tabs-wrap {
+    position: relative;
+  }
+
+  .results-tabs-wrap > .status-pill {
+    position: absolute;
+    inset-block-start: var(--wa-space-2xs);
+    inset-inline-end: 0;
+    margin-block-end: 0;
+    z-index: 1;
+  }
+}
+
+.workbench-tabs-wrap > .saved-menu {
+  align-self: flex-end;
+  margin-block-end: var(--wa-space-xs);
+}
+
+/* Overlay the saved-items menu beside the three left tabs only when the panel
+ * is wide enough for the tabs and a maximum-length saved-item name. Narrow
+ * panels and larger text settings fall back to a separate right-aligned row
+ * above the tabs. */
+@container (min-width: 36rem) {
+  .workbench-tabs-wrap {
+    position: relative;
+  }
+
+  .workbench-tabs-wrap > .saved-menu {
+    position: absolute;
+    /* Lift the 2rem button above the tab row so it centers between the panel
+     * top border and the tab separator line instead of sitting on the line. */
+    inset-block-start: calc(var(--wa-space-xs) * -1);
+    inset-inline-end: 0;
+    margin-block-end: 0;
+    z-index: 1;
+  }
+}
+
+.workbench-tabs,
+.input-tabs {
+  display: block;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.workbench-tabs > wa-tab-panel::part(base) {
+  padding-block: var(--wa-space-m);
+}
+
+.input-tabs wa-tab-panel {
+  padding-block-start: var(--wa-space-xs);
+}
+
+.workbench-tabs wa-tab::part(base),
+.input-tabs wa-tab::part(base) {
+  padding-block: var(--wa-space-xs);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-condensed);
+}
+
+.workbench-tabs > wa-tab::part(base) {
+  padding-inline: var(--wa-space-xs);
+}
+
+.input-tabs wa-tab::part(base) {
+  padding-block: var(--wa-space-2xs);
+  padding-inline: var(--wa-space-2xs);
+  font-size: var(--wa-font-size-xs);
+}
+
+.input-tabs > wa-tab {
+  margin-inline-end: var(--wa-space-2xs);
+}
+
+.input-tabs > wa-tab:last-of-type {
+  margin-inline-end: 0;
+}
+
+wa-badge.tab-count,
+wa-badge.tab-status {
+  margin-inline-start: var(--wa-space-2xs);
+  padding-block: 0;
+  padding-inline: var(--wa-space-2xs);
+  line-height: var(--wa-line-height-condensed);
+}
+
+wa-badge.tab-count::part(badge) {
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-2xs);
+}
+
+wa-badge.tab-status::part(badge) {
+  font-size: var(--wa-font-size-2xs);
+  line-height: var(--wa-line-height-condensed);
+}
+
+.empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding-block: var(--wa-space-xl);
+  padding-inline: var(--wa-space-m);
+}
+
+.field-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-s);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: var(--wa-space-s);
+  padding: var(--wa-space-s);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-default);
+}
+
+.field-row.is-sensitive {
+  border-color: var(--wa-color-danger-border-quiet);
+}
+
+.field-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+}
+
+.field-path {
+  font-size: var(--wa-font-size-s);
+  font-weight: var(--wa-font-weight-bold);
+  color: var(--wa-color-text-normal);
+  overflow-wrap: anywhere;
+}
+
+wa-badge.type-badge::part(badge),
+wa-badge.meta-badge::part(badge) {
+  font-size: var(--wa-font-size-2xs);
+  font-weight: var(--wa-font-weight-semibold);
+  line-height: var(--wa-line-height-condensed);
+}
+
+wa-badge.type-badge::part(badge) {
+  font-family: var(--wa-font-family-code);
+}
+
+.field-value-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+}
+
+.field-value {
+  margin: 0;
+  inline-size: 100%;
+  padding-block: var(--wa-space-2xs);
+  padding-inline: var(--wa-space-s);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-surface-lowered);
+  color: var(--wa-color-text-normal);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.field-missing {
+  color: var(--wa-color-text-quiet);
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-s);
+}
+
+wa-badge.source-pill::part(badge) {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  font-family: var(--wa-font-family-code);
+  font-size: var(--wa-font-size-2xs);
+  line-height: var(--wa-line-height-condensed);
+}
+
+wa-code-highlighter.json-output {
+  display: block;
+  margin: 0;
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-lowered);
+  color: var(--wa-color-text-normal);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+  --syntax-background: var(--wa-color-surface-lowered);
+  --syntax-foreground: var(--wa-color-text-normal);
+}
+
+wa-code-highlighter.json-output::part(pre) {
+  background: transparent;
+  color: inherit;
+  border-radius: inherit;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Console                                                                    */
+/* -------------------------------------------------------------------------- */
+
+.console-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-m);
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.console-footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-2xs);
+  flex: none;
+}
+
+.console-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-s);
+  max-block-size: calc(var(--wa-space-4xl) * 4);
+  overflow-y: auto;
+  padding: var(--wa-space-s);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-lowered);
+}
+
+.console-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wa-space-2xs);
+  padding-block-end: var(--wa-space-s);
+  border-block-end: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+}
+
+.console-entry:last-child {
+  padding-block-end: 0;
+  border-block-end: none;
+}
+
+.console-input-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--wa-space-2xs);
+  min-inline-size: 0;
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+}
+
+.console-input-line code {
+  min-inline-size: 0;
+  color: var(--wa-color-text-normal);
+  font-weight: var(--wa-font-weight-semibold);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prompt {
+  flex: none;
+  color: var(--wa-color-brand-on-quiet);
+  font-family: var(--wa-font-family-code);
+  font-weight: var(--wa-font-weight-bold);
+  user-select: none;
+}
+
+.console-output {
+  margin: 0;
+  max-block-size: calc(var(--wa-space-4xl) * 3);
+  overflow: auto;
+  padding-block: var(--wa-space-2xs);
+  padding-inline: var(--wa-space-s);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: var(--wa-border-radius-s);
+  background: var(--wa-color-surface-default);
+  color: var(--wa-color-text-normal);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.console-error-text {
+  background: var(--wa-color-danger-fill-quiet);
+  border-color: var(--wa-color-danger-border-quiet);
+}
+
+.console-pending .console-input-line code {
+  color: var(--wa-color-text-quiet);
+}
+
+.console-pending-status {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-2xs);
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-s);
+  line-height: var(--wa-line-height-normal);
+}
+
+.console-form {
+  display: flex;
+  align-items: center;
+  gap: var(--wa-space-xs);
+  min-inline-size: 0;
+}
+
+.console-form wa-input {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.console-form wa-button {
+  flex: none;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Responsive                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/* On desktop, the page uses the window height. The workbench fills the space
+ * left after the intro, so each column fits the window at any width or intro
+ * height. Each panel fills its column and scrolls its own content. */
+@media (min-width: 1121px) {
+  .page {
+    flex: none;
+    block-size: calc(100dvh - var(--wa-space-4xl));
+  }
+
+  .workbench {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    align-items: stretch;
+  }
+
+  .results-tabs-wrap,
+  .workbench-tabs-wrap,
+  .tab-pane,
+  .schema-editor,
+  .schema-editor .code-editor-field,
+  .pane-body.editor-pane .code-editor-field {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .workbench-tabs,
+  .input-tabs {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .workbench-tabs::part(base),
+  .input-tabs::part(base) {
+    display: flex;
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .workbench-tabs::part(nav),
+  .input-tabs::part(nav) {
+    flex: none;
+  }
+
+  .workbench-tabs::part(body),
+  .input-tabs::part(body) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .workbench-tabs > wa-tab-panel[active],
+  .input-tabs > wa-tab-panel[active] {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .workbench-tabs > wa-tab-panel[active]::part(base),
+  .input-tabs > wa-tab-panel[active]::part(base) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    inline-size: 100%;
+  }
+
+  .input-tabs > wa-tab-panel[active] {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Input tab panels use the compact tab styling above. Reset the tab group's
+   * roomy default panel padding so the active tab can use the full height. */
+  .input-tabs > wa-tab-panel::part(base) {
+    padding: 0;
+  }
+
+  .input-tabs > wa-tab-panel[active] > .pane-body {
+    flex: 0 0 auto;
+  }
+
+  /* The .env and config tabs hold a code box. Let the box grow or shrink to
+   * fill the space below the header and controls. Both boxes keep a usable
+   * minimum height; below that, the tab panel scrolls instead of squashing the
+   * box. */
+  .input-tabs > wa-tab-panel[active] > .pane-body.editor-pane {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .pane-body.editor-pane .code-editor-field {
+    min-block-size: calc(var(--wa-space-4xl) * 2 + var(--wa-space-l));
+  }
+
+  .pane-body.editor-pane wa-textarea.editor {
+    flex: 1 1 auto;
+    min-block-size: calc(var(--wa-space-4xl) * 2 + var(--wa-space-xl));
+  }
+
+  .pane-body.editor-pane wa-textarea.editor::part(base) {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    align-items: stretch;
+  }
+
+  .pane-body.editor-pane wa-textarea.editor::part(textarea) {
+    block-size: 100%;
+    min-block-size: 0;
+    resize: none;
+  }
+
+  .tab-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .schema-editor .code-editor-frame,
+  .pane-body.editor-pane .code-editor-frame {
+    flex: 1 1 auto;
+    block-size: auto;
+    resize: none;
+  }
+
+  .schema-editor .code-editor-frame {
+    min-block-size: 0;
+  }
+
+  .pane-body.editor-pane .code-editor-frame {
+    min-block-size: calc(var(--wa-space-4xl) * 2);
+  }
+
+  .console-tab .console-log {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    max-block-size: none;
+  }
+
+  .results-alerts {
+    max-block-size: calc(var(--wa-space-4xl) * 3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 1120px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .header-inner {
+    padding-block: var(--wa-space-xs);
+    padding-inline: var(--wa-space-s);
+    gap: var(--wa-space-s);
+  }
+
+  .page {
+    padding-block: var(--wa-space-m) var(--wa-space-xl);
+    padding-inline: var(--wa-space-s);
+    gap: var(--wa-space-m);
+  }
+
+  .intro {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--wa-space-2xs);
+    max-inline-size: 72ch;
+  }
+
+  .intro-copy {
+    flex: none;
+  }
+
+  .intro-copy h1 {
+    font-size: var(--wa-font-size-l);
+  }
+
+  .saved-input-warning {
+    flex: none;
+    min-inline-size: 0;
+    max-inline-size: none;
+  }
+
+  .panel {
+    padding: var(--wa-space-m);
+    gap: var(--wa-space-s);
+  }
+
+  .field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .header-inner {
+    padding-inline: var(--wa-space-xs);
+    gap: var(--wa-space-xs);
+  }
+
+  .header-link-label,
+  .saved-trigger-label {
+    display: none;
+  }
+
+  .brand {
+    gap: var(--wa-space-2xs);
+  }
+
+  .brand-name {
+    font-size: var(--wa-font-size-m);
+  }
+
+  .header-actions {
+    gap: var(--wa-space-2xs);
+  }
+
+  .header-actions wa-button::part(base) {
+    padding-inline: var(--wa-space-xs);
+  }
+
+  .env-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+
+  .console-form {
+    flex-wrap: wrap;
+  }
+
+  .console-form wa-input {
+    flex-basis: 100%;
+  }
+
+  .console-form wa-button {
+    flex: 1 1 auto;
+  }
+
+  .workbench-tabs wa-tab::part(base) {
+    padding-inline: var(--wa-space-2xs);
+    font-size: var(--wa-font-size-xs);
+  }
+
+  .code-editor-frame .code-editor .cm-editor .cm-panel.cm-search,
+  .code-editor-frame .code-editor .cm-editor .cm-panel.cm-dialog {
+    padding-inline: var(--wa-space-xs) calc(var(--wa-space-xs) + var(--wa-space-xl) + var(--wa-space-xs));
+  }
+
+  .code-editor-frame .code-editor .cm-editor .cm-panel.cm-search {
+    gap: var(--wa-space-xs);
+  }
+
+  .code-editor-frame .code-editor .cm-editor .cm-panel.cm-search .cm-textfield {
+    flex: 1 1 6rem;
+    inline-size: auto;
+    min-inline-size: 0;
+  }
+
+  .code-editor-frame .code-editor .cm-editor .cm-panel.cm-search [name="close"],
+  .code-editor-frame .code-editor .cm-editor .cm-panel.cm-dialog .cm-dialog-close {
+    inset-inline-end: var(--wa-space-xs);
+  }
+}
+
+@media (max-width: 340px) {
+  .scheme-label {
+    display: none;
+  }
+}

@@ -1,0 +1,568 @@
+<script>
+  import { SCHEMA_GLOBAL_NAMES } from './lib/api-names.js';
+  import { tokenizeArguments } from './lib/arguments.js';
+  import { createEngineClient } from './lib/engine-client.js';
+  import { libraryVersion } from './lib/version.js';
+  import {
+    activateExample,
+    copyName,
+    createItem,
+    createWorkspace,
+    defaultInputs,
+    emptyInputs,
+    readWorkspace,
+    renameName,
+    restoreInputs,
+    untitledName,
+    writeWorkspace,
+  } from './lib/persistence.js';
+  import {
+    applyScheme,
+    nextScheme,
+    readScheme,
+    schemeLabel,
+    watchScheme,
+    writeScheme,
+  } from './lib/theme.js';
+  import ResultsPanel from './components/ResultsPanel.svelte';
+  import CodeEditor from './components/CodeEditor.svelte';
+  import InputLayers from './components/InputLayers.svelte';
+  import SavedItemsMenu from './components/SavedItemsMenu.svelte';
+
+  let workspace = readWorkspace();
+  const initialItem = workspace.items.find(item => item.id === workspace.activeId)
+    ?? workspace.items[0];
+  const initial = initialItem.inputs;
+
+  let activeId = $state(initialItem.id);
+  let savedItems = $state(workspace.items.map(item => ({ id: item.id, name: item.name })));
+  let storageOk = $state(true);
+
+  let inputs = $state(restoreInputs(initial));
+
+  let result = $state(null);
+  let schemaError = $state(null);
+  let consoleRevision = $state(0);
+  let consoleClear = $state(0);
+  let consoleRevisionCounter = 0;
+  let consoleClearCounter = 0;
+  let busy = $state(true);
+  let workerReady = $state(false);
+  let leftTab = $state('schema');
+  let inputTab = $state('cli');
+
+  // Only plain snapshot objects go into state. The engine work runs in a module
+  // worker so schema and console code never share this page's DOM, navigation,
+  // or localStorage.
+  let pendingTimer = null;
+  let initialized = false;
+  let inputRevision = 0;
+  let runSequence = 0;
+  let engineClient = null;
+
+  let scheme = $state(readScheme());
+  const schemeText = $derived(schemeLabel(scheme));
+  const nextSchemeLabel = $derived(schemeLabel(nextScheme(scheme)));
+  const cliPreview = $derived(
+    inputs.parseCli === true ? tokenizeArguments(inputs.cliText) : null
+  );
+  const consoleReady = $derived(
+    result?.ok === true && busy === false && workerReady === true
+  );
+  const activeName = $derived(
+    savedItems.find(item => item.id === activeId)?.name ?? 'Saved items'
+  );
+
+  $effect(() => {
+    const current = scheme;
+
+    applyScheme(current);
+    writeScheme(current);
+
+    return watchScheme(current);
+  });
+
+  // Stop the worker when the app unmounts.
+  $effect(() => () => {
+    engineClient?.dispose();
+    engineClient = null;
+  });
+
+  // Every change saves the active item and rewrites the workspace entry.
+  $effect(() => {
+    const id = activeId;
+    void savedItems.map(item => item.name);
+
+    storeActive();
+
+    workspace.activeId = id;
+    storageOk = writeWorkspace(workspace);
+  });
+
+  // Counters stay plain so calling these inside an effect does not make the
+  // effect depend on the reactive values it writes.
+  function resetConsole() {
+    consoleRevisionCounter += 1;
+    consoleRevision = consoleRevisionCounter;
+  }
+
+  function clearConsoleEntries() {
+    consoleClearCounter += 1;
+    consoleClear = consoleClearCounter;
+  }
+
+  function showSchemaError(error, prefix = '') {
+    schemaError = {
+      name: error?.name ?? 'WorkerError',
+      message: `${prefix}${error?.message ?? String(error)}`,
+    };
+    result = null;
+    resetConsole();
+  }
+
+  function getEngineClient() {
+    if (engineClient === null) {
+      engineClient = createEngineClient({
+        onWorkerReady: ready => {
+          workerReady = ready;
+        },
+        onWorkerError: error => {
+          showSchemaError(error, 'Could not start the engine worker: ');
+        },
+        onRestart: () => {
+          clearConsoleEntries();
+        },
+        onReload: outcome => {
+          if (outcome?.schemaError) {
+            showSchemaError(outcome.schemaError);
+            return;
+          }
+          if (outcome?.result !== undefined && outcome?.result !== null) {
+            schemaError = null;
+            result = outcome.result;
+          }
+        },
+      });
+    }
+    return engineClient;
+  }
+
+  function finishRun(sequence) {
+    if (sequence === runSequence && pendingTimer === null) {
+      busy = false;
+    }
+  }
+
+  async function runNow() {
+    const sequence = ++runSequence;
+
+    busy = true;
+    const currentInputs = collectInputs();
+
+    try {
+      const outcome = await getEngineClient().evaluate(currentInputs);
+
+      if (sequence !== runSequence || outcome?.stale === true) {
+        return;
+      }
+
+      if (outcome?.schemaError !== null && outcome?.schemaError !== undefined) {
+        showSchemaError(outcome.schemaError);
+        return;
+      }
+
+      schemaError = null;
+      result = outcome?.result ?? null;
+      resetConsole();
+    }
+    catch (error) {
+      if (sequence === runSequence) {
+        showSchemaError(error);
+      }
+    }
+    finally {
+      finishRun(sequence);
+    }
+  }
+
+  // Re-run after any input changes. The first pass runs at once so the page
+  // opens with resolved values; later passes wait briefly so typing does not
+  // load once per key.
+  $effect(() => {
+    JSON.stringify(inputs);
+
+    const revision = ++inputRevision;
+    getEngineClient().setRevision(revision);
+    resetConsole();
+
+    if (initialized === false) {
+      initialized = true;
+      busy = true;
+      void runNow();
+      return;
+    }
+
+    busy = true;
+    if (pendingTimer !== null) {
+      clearTimeout(pendingTimer);
+    }
+
+    pendingTimer = setTimeout(() => {
+      pendingTimer = null;
+      void runNow();
+    }, 180);
+
+    return () => {
+      if (pendingTimer !== null) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
+    };
+  });
+
+  function handleSchemaChange(nextCode) {
+    inputs.schemaCode = nextCode;
+  }
+
+  function collectInputs() {
+    return restoreInputs(inputs);
+  }
+
+  function applyInputs(next) {
+    Object.assign(inputs, restoreInputs(next));
+  }
+
+  function storeActive() {
+    const current = collectInputs();
+    const active = workspace.items.find(item => item.id === activeId);
+    if (active !== undefined) {
+      active.inputs = current;
+      active.updatedAt = Date.now();
+    }
+    return current;
+  }
+
+  function addItem(name, inputs, { reload = true } = {}) {
+    const item = createItem(name, inputs);
+    workspace.items.push(item);
+    savedItems = [...savedItems, { id: item.id, name: item.name }];
+    activeId = item.id;
+    if (reload === true) {
+      applyInputs(item.inputs);
+    }
+  }
+
+  function selectItem(id) {
+    const next = workspace.items.find(item => item.id === id);
+    if (id === activeId || next === undefined) {
+      return;
+    }
+    storeActive();
+    activeId = id;
+    applyInputs(next.inputs);
+  }
+
+  function saveAsNew() {
+    const inputs = storeActive();
+    addItem(copyName(activeName, savedItems), inputs, { reload: false });
+  }
+
+  function renameActive(name) {
+    const next = renameName(name, savedItems, activeId);
+    if (next === '') {
+      return;
+    }
+    const active = workspace.items.find(item => item.id === activeId);
+    if (active !== undefined) {
+      active.name = next;
+    }
+    savedItems = savedItems.map(item => (
+      item.id === activeId ? { ...item, name: next } : item
+    ));
+  }
+
+  function loadExample(kind) {
+    storeActive();
+    const { item, inputs, created } = activateExample(workspace, kind);
+    if (created === true) {
+      savedItems = [...savedItems, { id: item.id, name: item.name }];
+    }
+    activeId = item.id;
+    applyInputs(inputs);
+    inputTab = 'config';
+  }
+
+  function clearToEmpty() {
+    storeActive();
+    addItem(untitledName(savedItems), emptyInputs());
+  }
+
+  function deleteActive() {
+    const index = savedItems.findIndex(item => item.id === activeId);
+    const remaining = savedItems.filter(item => item.id !== activeId);
+    workspace.items = workspace.items.filter(item => item.id !== activeId);
+
+    if (remaining.length === 0) {
+      workspace = createWorkspace();
+      savedItems = workspace.items.map(item => ({ id: item.id, name: item.name }));
+      activeId = workspace.activeId;
+      applyInputs(workspace.items[0].inputs);
+      return;
+    }
+
+    const next = remaining[Math.min(Math.max(index, 0), remaining.length - 1)];
+    savedItems = remaining;
+    activeId = next.id;
+    applyInputs(workspace.items.find(item => item.id === next.id)?.inputs ?? defaultInputs());
+  }
+
+  async function handleEvaluate(expression) {
+    if (result?.ok !== true || workerReady !== true) {
+      return {
+        ok: false,
+        display: '',
+        error: { name: 'SchemaError', message: 'No Config is loaded. Fix the schema first.' },
+      };
+    }
+
+    try {
+      const outcome = await getEngineClient().evaluateConsole(expression);
+
+      if (outcome?.stale === true) {
+        return {
+          ok: false,
+          display: '',
+          error: {
+            name: 'ResetError',
+            message: 'The inputs changed before the expression finished.',
+          },
+        };
+      }
+
+      if (outcome?.ok === true) {
+        if (outcome.result !== undefined && outcome.result !== null) {
+          result = outcome.result;
+        }
+        return { ok: true, display: outcome.display, error: null };
+      }
+
+      return {
+        ok: false,
+        display: '',
+        error: outcome?.error ?? {
+          name: 'WorkerError',
+          message: 'The console expression failed.',
+        },
+      };
+    }
+    catch (error) {
+      return {
+        ok: false,
+        display: '',
+        error: {
+          name: error?.name ?? 'WorkerError',
+          message: error?.message ?? String(error),
+        },
+      };
+    }
+  }
+
+  function cycleScheme() {
+    scheme = nextScheme(scheme);
+  }
+</script>
+
+<div class="app-shell">
+  <header class="site-header">
+    <div class="header-inner">
+      <a
+        class="brand"
+        href="https://www.npmjs.com/package/@odatnurd/agordisto"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Agordisto ${libraryVersion} on npm`}
+      >
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" />
+            <path d="m4 7.5 8 4.5 8-4.5" />
+            <path d="M12 12v9" />
+            <path d="m8 5.25 8 4.5" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Agordisto</span>
+          <wa-badge class="brand-version" variant="neutral" appearance="outlined" pill>v{libraryVersion}</wa-badge>
+        </span>
+      </a>
+
+      <div class="header-actions">
+        <wa-button
+          appearance="outlined"
+          size="s"
+          href="https://github.com/OdatNurd/agordisto"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Agordisto on GitHub"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8 0-.8 0-.8 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.7.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z"
+            />
+          </svg>
+          <span class="header-link-label">GitHub</span>
+        </wa-button>
+
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <wa-button
+          appearance="outlined"
+          size="s"
+          onclick={cycleScheme}
+          title={`Color scheme: ${schemeText}. Click for ${nextSchemeLabel}.`}
+          aria-label={`Color scheme: ${schemeText}. Switch to ${nextSchemeLabel}.`}
+        >
+          {#if scheme === 'auto'}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="12" rx="2" />
+              <path d="M8 20h8M12 16v4" />
+            </svg>
+          {:else if scheme === 'light'}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+            </svg>
+          {:else}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a7 7 0 1 0 11 11Z" />
+            </svg>
+          {/if}
+          <span class="scheme-label">{schemeText}</span>
+        </wa-button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="intro" aria-labelledby="intro-title">
+      <div class="intro-copy">
+        <h1 id="intro-title">Configuration, resolved in your browser.</h1>
+        <p class="intro-lede">
+          Write a schema with <code>defineConfig()</code>, feed it values from four input layers,
+          and inspect what <strong>@odatnurd/agordisto</strong> resolves. This demo runs the real
+          library source in your browser.
+        </p>
+      </div>
+      <p class="saved-input-warning" role="note">Demo only: saved items and inputs stay in this browser's local storage. Do not paste real secrets or passwords!</p>
+    </section>
+
+    <div class="workbench">
+      <div class="input-column">
+        <section class="panel workbench-panel input-panel" aria-label="Saved items, schema, load options, and input layers">
+          <div class="workbench-tabs-wrap">
+            <SavedItemsMenu
+              items={savedItems}
+              {activeId}
+              {activeName}
+              {storageOk}
+              onSelect={selectItem}
+              onSaveCopy={saveAsNew}
+              onRename={renameActive}
+              onLoadExample={loadExample}
+              onClear={clearToEmpty}
+              onDelete={deleteActive}
+            />
+            <wa-tab-group
+              class="workbench-tabs"
+              active={leftTab}
+              onwa-tab-show={event => (leftTab = event.detail.name)}
+            >
+            <wa-tab slot="nav" panel="schema">Schema</wa-tab>
+            <wa-tab slot="nav" panel="options">Load options</wa-tab>
+            <wa-tab slot="nav" panel="inputs">Input layers</wa-tab>
+
+            <wa-tab-panel name="schema">
+              <div class="tab-pane schema-pane">
+                <div class="schema-editor">
+                  <CodeEditor
+                    value={inputs.schemaCode}
+                    language="javascript"
+                    label="Schema code"
+                    rows={12}
+                    onChange={handleSchemaChange}
+                  >
+                    {#snippet hintContent()}
+                      Globals: {#each SCHEMA_GLOBAL_NAMES as name, index (name)}{index > 0 ? ', ' : ''}<code>{name}</code>{/each}.
+                    {/snippet}
+                  </CodeEditor>
+                </div>
+              </div>
+            </wa-tab-panel>
+
+            <wa-tab-panel name="options">
+              <div class="tab-pane options-pane">
+                <wa-select
+                  class="full-width"
+                  label="Unknown keys (strict)"
+                  appearance="outlined"
+                  size="s"
+                  value={inputs.strict}
+                  onchange={event => (inputs.strict = event.currentTarget.value)}
+                >
+                  <wa-option value="error">Report as errors</wa-option>
+                  <wa-option value="warn">Report as warnings</wa-option>
+                  <wa-option value="ignore">Ignore silently</wa-option>
+                </wa-select>
+                <div class="option-switch">
+                  <wa-switch
+                    size="s"
+                    checked={inputs.expandEnv}
+                    onchange={event => (inputs.expandEnv = event.currentTarget.checked)}
+                  >
+                    Expand .env references
+                  </wa-switch>
+                  <p class="inline-hint">
+                    Resolve <code>{'${NAME}'}</code> inside <code>.env</code> from the environment panel.
+                  </p>
+                </div>
+                <p class="inline-hint">
+                  <code>populateProcessEnv</code> is off. Loads never touch a real process environment.
+                </p>
+              </div>
+            </wa-tab-panel>
+
+            <wa-tab-panel name="inputs">
+              <InputLayers
+                bind:activeTab={inputTab}
+                bind:envRows={inputs.envRows}
+                bind:dotenvEnabled={inputs.dotenvEnabled}
+                bind:dotenvContent={inputs.dotenvContent}
+                bind:configEnabled={inputs.configEnabled}
+                bind:configFormat={inputs.configFormat}
+                bind:configContent={inputs.configContent}
+                bind:cliText={inputs.cliText}
+                bind:parseCli={inputs.parseCli}
+                {cliPreview}
+                defaults={result?.defaults ?? []}
+                schemaReady={result !== null}
+              />
+            </wa-tab-panel>
+            </wa-tab-group>
+          </div>
+        </section>
+      </div>
+
+      <div class="output-column">
+        <ResultsPanel
+          {result}
+          {schemaError}
+          {busy}
+          consoleReady={consoleReady}
+          evaluate={handleEvaluate}
+          consoleResetKey={consoleRevision}
+          consoleClearKey={consoleClear}
+        />
+      </div>
+    </div>
+  </main>
+</div>

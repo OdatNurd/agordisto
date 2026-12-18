@@ -1,0 +1,35 @@
+{
+  "name": "agordisto-demo-site",
+  "compatibility_date": "2026-12-15",
+
+  // Worker has assets only.
+  "assets": {
+    "directory": "./output/client",
+    "not_found_handling": "none"
+  },
+
+  // No preview deployment; serve the custom domain only.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "agordisto.odatnurd.net",
+      "zone_id": "228f86abc5bc8b04719dc4671eb09dc0",
+      "custom_domain": true
+    }
+  ],
+
+  // Bind to every interface on port 3000, so we can proxy to this as needed.
+  "dev": {
+    "ip": "0.0.0.0",
+    "port": 3000
+  },
+
+  // Wrangler runs this build before dev and deploy. The package scripts pass
+  // BUILD_TYPE=development for dev and BUILD_TYPE=production for deploy; a
+  // build without BUILD_TYPE is production by default.
+  "build": {
+    "command": "rollup -c",
+    "watch_dir": ["./src", "./static", "../lib"]
+  }
+}

@@ -1,0 +1,187 @@
+<script>
+  let {
+    items = [],
+    activeId = '',
+    activeName = 'Saved items',
+    storageOk = true,
+    onSelect = () => {},
+    onSaveCopy = () => {},
+    onRename = () => {},
+    onLoadExample = () => {},
+    onClear = () => {},
+    onDelete = () => {},
+  } = $props();
+
+  let renameOpen = $state(false);
+  let deleteOpen = $state(false);
+  let renameInput = null;
+
+  function handleSelect(event) {
+    const selected = event.detail?.item;
+    if (selected === undefined || selected === null) {
+      return;
+    }
+
+    const value = typeof selected.value === 'string' ? selected.value : '';
+    if (value.startsWith('item:')) {
+      const id = value.slice(5);
+      if (selected.type === 'checkbox') {
+        selected.checked = id === activeId;
+      }
+
+      onSelect(id);
+      return;
+    }
+
+    if (value.startsWith('example:')) {
+      onLoadExample(value.slice(8));
+      return;
+    }
+
+    switch (value) {
+      case 'new':
+        onSaveCopy();
+        break;
+
+      case 'rename':
+        if (renameInput !== null) {
+          renameInput.value = activeName;
+        }
+
+        renameOpen = true;
+        break;
+
+      case 'clear':
+        onClear();
+        break;
+
+      case 'delete':
+        deleteOpen = true;
+        break;
+    }
+  }
+
+  function confirmRename() {
+    const name = typeof renameInput?.value === 'string' ? renameInput.value.trim() : '';
+    if (name !== '') {
+      onRename(name);
+    }
+
+    renameOpen = false;
+  }
+
+  function handleRenameKey(event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      confirmRename();
+    }
+  }
+
+  function focusRename() {
+    if (renameInput !== null) {
+      renameInput.focus();
+      renameInput.select();
+    }
+  }
+
+  function confirmDelete() {
+    deleteOpen = false;
+    onDelete();
+  }
+</script>
+
+<div class="saved-menu">
+  <wa-dropdown
+    class="saved-dropdown"
+    size="s"
+    placement="bottom-end"
+    onwa-select={handleSelect}
+  >
+    <wa-button
+      slot="trigger"
+      class="saved-trigger"
+      appearance="outlined"
+      size="s"
+      with-caret
+      title={`Saved items. Current: ${activeName}`}
+    >
+      <svg class="saved-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 4h11l3 3v13H5Z" />
+        <path d="M8 4v5h7V4" />
+        <path d="M8 20v-6h8v6" />
+      </svg>
+      <span class="wa-visually-hidden">Saved items: </span>
+      <span class="saved-trigger-label">{activeName}</span>
+    </wa-button>
+
+    {#each items as item (item.id)}
+      <wa-dropdown-item
+        type="checkbox"
+        value={`item:${item.id}`}
+        checked={item.id === activeId}
+        title={item.name}
+      >
+        <span class="saved-item-label">{item.name}</span>
+      </wa-dropdown-item>
+    {/each}
+
+    <wa-divider></wa-divider>
+
+    <wa-dropdown-item value="new">Save as new</wa-dropdown-item>
+    <wa-dropdown-item value="rename">Rename</wa-dropdown-item>
+    <wa-dropdown-item value="example:json">Load JSON Example</wa-dropdown-item>
+    <wa-dropdown-item value="example:yaml">Load YAML Example</wa-dropdown-item>
+    <wa-dropdown-item value="clear">Clear (start fresh)</wa-dropdown-item>
+
+    <wa-divider></wa-divider>
+
+    <wa-dropdown-item value="delete" variant="danger">Delete save</wa-dropdown-item>
+    {#if storageOk === false}
+      <wa-dropdown-item disabled>Not saved: storage unavailable</wa-dropdown-item>
+    {/if}
+  </wa-dropdown>
+
+  <wa-dialog
+    class="saved-dialog"
+    label="Rename save"
+    open={renameOpen}
+    onwa-after-show={focusRename}
+    onwa-hide={() => (renameOpen = false)}
+  >
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <wa-input
+      class="full-width"
+      label="Save name"
+      appearance="outlined"
+      size="s"
+      maxlength={80}
+      bind:this={renameInput}
+      value={activeName}
+      onkeydown={handleRenameKey}
+    ></wa-input>
+    <div slot="footer" class="dialog-actions">
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <wa-button appearance="outlined" size="s" onclick={() => (renameOpen = false)}>Cancel</wa-button>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <wa-button variant="brand" appearance="filled" size="s" onclick={confirmRename}>Save</wa-button>
+    </div>
+  </wa-dialog>
+
+  <wa-dialog
+    class="saved-dialog"
+    label="Delete save"
+    open={deleteOpen}
+    onwa-hide={() => (deleteOpen = false)}
+  >
+    <p class="saved-dialog-message">
+      Delete “{activeName}”?
+      {items.length > 1 ? 'Other saved items stay.' : 'Fresh examples will replace it.'}
+    </p>
+    <div slot="footer" class="dialog-actions">
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <wa-button appearance="outlined" size="s" onclick={() => (deleteOpen = false)}>Cancel</wa-button>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <wa-button variant="danger" appearance="filled" size="s" onclick={confirmDelete}>Delete</wa-button>
+    </div>
+  </wa-dialog>
+</div>

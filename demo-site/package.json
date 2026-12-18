@@ -1,0 +1,52 @@
+{
+  "name": "agordisto-demo-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser demo for agordisto",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "pnpm@11.28.13",
+  "scripts": {
+    "build": "pnpm build:production",
+    "build:dev": "BUILD_TYPE=development rollup -c",
+    "build:production": "BUILD_TYPE=production rollup -c",
+    "check": "svelte-check --fail-on-warnings",
+    "deploy": "BUILD_TYPE=production wrangler deploy",
+    "dev": "BUILD_TYPE=development wrangler dev",
+    "lint": "pnpm check && eslint \"src/**/*.js\" \"src/**/*.svelte\" \"test/**/*.js\" \"tools/**/*.js\" \"rollup.config.js\" \"eslint.config.js\" --max-warnings=0",
+    "test": "pnpm build && aegis -c test/aegis.config.js",
+    "test:editor": "pnpm build && node test/editor.test.js"
+  },
+  "dependencies": {
+    "@awesome.me/webawesome": "^3.16.0",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-yaml": "^6.1.4",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror-json5": "^1.0.3",
+    "svelte": "^5.57.3"
+  },
+  "devDependencies": {
+    "@axel669/aegis": "^0.4.0",
+    "@eslint/js": "^10.0.1",
+    "@rollup/plugin-commonjs": "^29.0.3",
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "@rollup/plugin-replace": "^6.0.3",
+    "@rollup/plugin-terser": "^1.0.2",
+    "@stylistic/eslint-plugin": "^6.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
+    "rollup": "^4.67.4",
+    "rollup-plugin-delete": "^3.0.2",
+    "rollup-plugin-svelte": "^7.2.3",
+    "svelte-check": "^4.7.8",
+    "wrangler": "^4.169.0"
+  }
+}

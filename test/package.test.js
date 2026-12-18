@@ -119,9 +119,15 @@ aegis.test`Dependencies`(() => {
     $.deepEquals(Object.keys(pkg.dependencies).sort(), ['json5', 'yaml'])
   );
 
-  // The test runner is not installed by a user.
-  $.check`aegis is a dev dependency only`(
-    $.deepEquals(Object.keys(pkg.devDependencies), ['@axel669/aegis']),
+  // The test runner and the linter are not installed by a user.
+  $.check`the test runner and linter are dev dependencies only`(
+    $.deepEquals(Object.keys(pkg.devDependencies).sort(), [
+      '@axel669/aegis',
+      '@eslint/js',
+      '@stylistic/eslint-plugin',
+      'eslint',
+      'globals',
+    ]),
     $.eq(pkg.dependencies['@axel669/aegis'], undefined),
     $.eq(pkg.peerDependencies, undefined)
   );
@@ -152,6 +158,11 @@ aegis.test`Scripts`(() => {
   // test starts the aegis runner with its config.
   $.check`the tests run through aegis`(
     $.eq(pkg.scripts.test, 'aegis -c test/aegis.config.js')
+  );
+
+  // lint checks the library, the tests and the linter config itself.
+  $.check`the linter is available as a script`(
+    $.eq(pkg.scripts.lint, 'eslint "lib/**/*.js" "test/**/*.js" "eslint.config.js" --max-warnings=0')
   );
 
   // check:security runs the dependency audit.
@@ -242,6 +253,7 @@ aegis.test`Source Layout`(() => {
   const expected = [
     'cli.js',
     'config.js',
+    'env-syntax.js',
     'env.js',
     'errors.js',
     'index.js',
@@ -253,7 +265,7 @@ aegis.test`Source Layout`(() => {
     'util.js',
   ];
 
-  // The eleven modules are present with these names.
+  // The twelve modules are present with these names.
   $.check`the library has the expected modules`(
     $.deepEquals(libFiles.map(file => path.basename(file)), expected)
   );

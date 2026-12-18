@@ -5,6 +5,9 @@ Esperanto for "the one who handles configuration", which is a fair description
 of the job and a lot more fun to type than `config`, though also harder to
 spell correctly.
 
+You can try the library in the browser demo at
+[agordisto.odatnurd.net](https://agordisto.odatnurd.net).
+
 It exists to replace `convict` and `dotenv` in my own projects, but perhaps
 others may be enamoured with its opintionated thoughts on configuration.
 

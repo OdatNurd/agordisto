@@ -1,0 +1,59 @@
+/******************************************************************************/
+
+
+/* Return the extension of a path, including the leading dot, or an empty
+ * string. */
+export function extname(path, isSeparator, hasDriveLetter = false) {
+  let start = 0;
+  let startPart = 0;
+  let startDot = -1;
+  let end = -1;
+  let matchedSlash = true;
+  let preDotState = 0;
+
+  if (hasDriveLetter === true &&
+      path.length >= 2 &&
+      path[1] === ':' &&
+      /[A-Za-z]/.test(path[0]) === true) {
+    start = 2;
+    startPart = 2;
+  }
+
+  for (let index = path.length - 1; index >= start; index -= 1) {
+    const char = path[index];
+    if (isSeparator(char) === true) {
+      if (matchedSlash === false) {
+        startPart = index + 1;
+        break;
+      }
+      continue;
+    }
+
+    if (end === -1) {
+      matchedSlash = false;
+      end = index + 1;
+    }
+
+    if (char === '.') {
+      if (startDot === -1) {
+        startDot = index;
+      }
+      else if (preDotState !== 1) {
+        preDotState = 1;
+      }
+    }
+    else if (startDot !== -1) {
+      preDotState = -1;
+    }
+  }
+
+  if (startDot === -1 || end === -1 || preDotState === 0 ||
+      (preDotState === 1 && startDot === end - 1 && startDot === startPart + 1)) {
+    return '';
+  }
+
+  return path.slice(startDot, end);
+}
+
+
+/******************************************************************************/
