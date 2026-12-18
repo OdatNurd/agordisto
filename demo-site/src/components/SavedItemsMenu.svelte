@@ -1,6 +1,7 @@
 <script>
   let {
     items = [],
+    samples = [],
     activeId = '',
     activeName = 'Saved items',
     storageOk = true,
@@ -129,9 +130,17 @@
 
     <wa-dropdown-item value="new">Save as new</wa-dropdown-item>
     <wa-dropdown-item value="rename">Rename</wa-dropdown-item>
-    <wa-dropdown-item value="example:json">Load JSON Example</wa-dropdown-item>
-    <wa-dropdown-item value="example:yaml">Load YAML Example</wa-dropdown-item>
     <wa-dropdown-item value="clear">Clear (start fresh)</wa-dropdown-item>
+
+    <wa-divider></wa-divider>
+
+    <h6 class="saved-menu-heading">Examples</h6>
+    {#each samples as sample (sample.kind)}
+      <wa-dropdown-item class="saved-example" value={`example:${sample.kind}`}>
+        <span class="saved-item-label">Load {sample.name}</span>
+        <span class="saved-example-description">{sample.description}</span>
+      </wa-dropdown-item>
+    {/each}
 
     <wa-divider></wa-divider>
 
@@ -175,7 +184,7 @@
   >
     <p class="saved-dialog-message">
       Delete “{activeName}”?
-      {items.length > 1 ? 'Other saved items stay.' : 'Fresh examples will replace it.'}
+      {items.length > 1 ? 'Other saved items stay.' : 'An empty save will replace it.'}
     </p>
     <div slot="footer" class="dialog-actions">
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

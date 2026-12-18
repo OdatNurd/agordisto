@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 
 import { SCHEMA_GLOBAL_NAMES } from '../src/lib/api-names.js';
-import { DEFAULT_SCHEMA_CODE, WORKSPACE_STORAGE_KEY } from '../output/test/agordisto.js';
+import { DEFAULT_SCHEMA_CODE, SAMPLES, WORKSPACE_STORAGE_KEY } from '../output/test/agordisto.js';
 
 
 /******************************************************************************/
@@ -447,13 +447,25 @@ try {
   /****************************************************************************/
 
 
-  /* Click the schema editor and wait for CodeMirror to take focus. */
+  /* Click the schema editor and wait for CodeMirror to take focus. Click the
+   * visible part of the line: a long line can scroll sideways under the sticky
+   * gutter when it is brought into view. */
   const focusSchemaEditor = async () => {
     const point = await evaluate(`(() => {
-      const line = document.querySelector('.code-editor .cm-line');
+      const editor = document.querySelector('.code-editor .cm-editor');
+      const line = editor.querySelector('.cm-line');
+      const scroller = editor.querySelector('.cm-scroller');
+      const gutter = editor.querySelector('.cm-gutters');
       line.scrollIntoView({ block: 'center' });
-      const rect = line.getBoundingClientRect();
-      return { x: rect.left + 4, y: rect.top + rect.height / 2 };
+      const lineRect = line.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      const gutterRect = gutter === null ? lineRect : gutter.getBoundingClientRect();
+      const left = Math.max(lineRect.left, gutterRect.right);
+      const right = Math.min(lineRect.right, scrollerRect.right);
+      return {
+        x: right > left ? (left + right) / 2 : gutterRect.right + 12,
+        y: lineRect.top + lineRect.height / 2,
+      };
     })()`);
 
     await send('Input.dispatchMouseEvent', {
@@ -687,6 +699,52 @@ try {
   assertSchemaHint(hintUi, 'The schema hint');
   assert.ok(hintUi.overflow <= 0, 'The schema hint does not overflow the page.');
 
+  /* The sampleConfig() tab sits between Fields and dump() and shows indented
+   * static defaults without dynamic or required fields. */
+  const resultsTabNames = await evaluate(
+    `[...document.querySelectorAll('.results-panel .workbench-tabs > wa-tab')].map(tab => tab.getAttribute('panel'))`
+  );
+  assert.deepEqual(
+    resultsTabNames,
+    ['fields', 'sampleConfig', 'dump', 'describe', 'console'],
+    'The sampleConfig() tab sits between Fields and dump().'
+  );
+  await evaluate(`document.querySelector('.results-panel wa-tab[panel="sampleConfig"]').click()`);
+  await waitFor(
+    `document.querySelector('.results-panel wa-tab-panel[name="sampleConfig"]')?.active === true`,
+    'sampleConfig tab active'
+  );
+  await waitFor(`(() => {
+    const highlighter = document.querySelector('.results-panel wa-tab-panel[name="sampleConfig"] wa-code-highlighter');
+    const code = highlighter?.code ?? highlighter?.getAttribute('code') ?? '';
+    return code.includes('"name": "Agordisto Demo"');
+  })()`, 'sampleConfig output');
+  const sampleUi = await evaluate(`(() => {
+    const highlighter = document.querySelector('.results-panel wa-tab-panel[name="sampleConfig"] wa-code-highlighter');
+    return {
+      label: highlighter?.label ?? highlighter?.getAttribute('label') ?? '',
+      language: highlighter?.language ?? highlighter?.getAttribute('language') ?? '',
+      code: highlighter?.code ?? highlighter?.getAttribute('code') ?? '',
+    };
+  })()`);
+  const expectedSample = JSON.stringify({
+    app: { name: 'Agordisto Demo' },
+    server: { host: '127.0.0.1', port: 3000 },
+    debug: false,
+    timeout: '30s',
+    tags: ['demo'],
+  }, null, 2);
+  assert.equal(sampleUi.label, 'sampleConfig() output', 'The sample tab labels its output.');
+  assert.equal(sampleUi.language, 'json', 'The sample tab highlights the output as JSON.');
+  assert.equal(sampleUi.code, expectedSample, 'The sample tab shows the indented static defaults.');
+  assert.equal(sampleUi.code.includes('api_key'), false, 'The sample omits required fields without a default.');
+  assert.equal(sampleUi.code.includes('greeting'), false, 'The sample omits dynamic defaults.');
+  await evaluate(`document.querySelector('.results-panel wa-tab[panel="fields"]').click()`);
+  await waitFor(
+    `document.querySelector('.results-panel wa-tab-panel[name="fields"]')?.active === true`,
+    'fields tab restored after sample check'
+  );
+
   /* The saved-items menu overlays the left tab row, stays visible on every
    * left tab, and comes before the tabs in focus order. */
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -760,6 +818,162 @@ try {
     'JSON example display'
   );
   await waitForRun('after restoring the JSON example');
+
+  /* The saved-items menu lists every baked-in sample and can load the custom
+   * type and custom parser samples on demand. */
+  await evaluate(`document.querySelector('.saved-trigger').click()`);
+  await waitFor(`document.querySelector('.saved-dropdown')?.open === true`, 'saved menu open for sample list');
+  const exampleEntries = await evaluate(`[...document.querySelectorAll('wa-dropdown-item')]
+    .filter(entry => entry.value.startsWith('example:'))
+    .map(entry => ({
+      value: entry.value,
+      label: entry.querySelector('.saved-item-label')?.textContent.trim() ?? '',
+      description: entry.querySelector('.saved-example-description')?.textContent.trim() ?? '',
+    }))`);
+  assert.deepEqual(
+    exampleEntries,
+    Object.entries(SAMPLES).map(([kind, sample]) => ({
+      value: `example:${kind}`,
+      label: `Load ${sample.name}`,
+      description: sample.description,
+    })),
+    'The saved-items menu lists every baked-in sample with its description in order.'
+  );
+  const examplesHeading = await evaluate(`(() => {
+    const heading = document.querySelector('.saved-dropdown .saved-menu-heading');
+    const firstExample = [...document.querySelectorAll('.saved-dropdown wa-dropdown-item')]
+      .find(entry => typeof entry.value === 'string' && entry.value.startsWith('example:'));
+    return {
+      text: heading?.textContent.trim() ?? '',
+      beforeExamples: heading !== null && firstExample !== undefined &&
+        (heading.compareDocumentPosition(firstExample) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    };
+  })()`);
+  assert.equal(examplesHeading.text, 'Examples', 'The sample links sit under an Examples heading.');
+  assert.equal(examplesHeading.beforeExamples, true, 'The Examples heading comes before the sample links.');
+  await pressKey('Escape', 'Escape', 27);
+  await waitFor(`document.querySelector('.saved-dropdown')?.open === false`, 'close sample list menu');
+
+  await chooseMenuItem('example:customType');
+  await waitFor(
+    `document.querySelector('.schema-pane .cm-content')?.textContent.includes("registerType('size'") && document.querySelector('.saved-trigger-label')?.textContent === 'Custom Type Example'`,
+    'custom type example display'
+  );
+  await waitForRun('after loading the custom type example');
+  await waitFor(`[...document.querySelectorAll('.field-row')].some(row =>
+    row.querySelector('.field-path')?.textContent === 'uploads.iconSize' &&
+    row.querySelector('.field-value')?.textContent === '65536')`, 'custom type field values');
+
+  await chooseMenuItem('example:customParser');
+  await waitFor(
+    `document.querySelector('.schema-pane .cm-content')?.textContent.includes('Parse the value of an item from an .ini file') && document.querySelector('.saved-trigger-label')?.textContent === 'Custom Parser Example'`,
+    'custom parser example display'
+  );
+  await waitForRun('after loading the custom parser example');
+  await waitFor(`[...document.querySelectorAll('.field-row')].some(row =>
+    row.querySelector('.field-path')?.textContent === 'features.max_uploads' &&
+    row.querySelector('.field-value')?.textContent === '12')`, 'custom parser field values');
+
+  /* The INI config gets real INI highlighting and no missing-parser hint. */
+  await showLeftTab('inputs');
+  await evaluate(`document.querySelector('.input-tabs > wa-tab[panel="config"]').click()`);
+  await waitFor(
+    `document.querySelector('.input-tabs > wa-tab-panel[name="config"]')?.active === true && document.querySelector('.input-tabs > wa-tab-panel[name="config"] .cm-content')?.textContent.includes('; The call to registerParser() adds this INI format')`,
+    'INI config display'
+  );
+  const iniHighlight = await evaluate(`(() => {
+    const panel = document.querySelector('.input-tabs > wa-tab-panel[name="config"]');
+    const lines = [...panel.querySelectorAll('.cm-line')];
+    const lineSpans = match => {
+      const line = lines.find(entry => entry.textContent.includes(match));
+      if (line === undefined) {
+        return [];
+      }
+      return [...line.querySelectorAll('span')].map(span => ({
+        className: span.className,
+        fontStyle: getComputedStyle(span).fontStyle,
+        fontWeight: getComputedStyle(span).fontWeight,
+      }));
+    };
+    return {
+      comment: lineSpans('; The call to registerParser() adds this INI format'),
+      header: lineSpans('[app]'),
+      hintExists: document.querySelector('.format-hint') !== null,
+    };
+  })()`);
+  assert.ok(iniHighlight.comment.length > 0, 'INI comments get a highlight token.');
+  assert.ok(iniHighlight.comment.some(span => span.fontStyle === 'italic'), 'INI comments are italic.');
+  assert.ok(iniHighlight.header.length > 0, 'INI section headers get a highlight token.');
+  assert.ok(
+    iniHighlight.header.some(span => Number.parseInt(span.fontWeight, 10) >= 600 || span.fontWeight === 'bold'),
+    'INI section headers are bold.'
+  );
+  assert.notEqual(
+    iniHighlight.header[0].className,
+    iniHighlight.comment[0].className,
+    'INI headers and comments use different highlight tokens.'
+  );
+  assert.equal(iniHighlight.hintExists, false, 'A schema with an INI parser shows no missing-parser hint.');
+
+  /* Selecting INI without a registered parser shows a hint. */
+  await setActiveSchema("return defineConfig({ ok: { type: 'boolean', default: true } });");
+  await waitFor(`document.querySelectorAll('.code-editor .cm-editor').length === 3`, 'editors after removing the INI parser');
+  await showLeftTab('inputs');
+  await evaluate(`document.querySelector('.input-tabs > wa-tab[panel="config"]').click()`);
+  await waitFor(
+    `document.querySelector('.input-tabs > wa-tab-panel[name="config"]')?.active === true && (document.querySelector('.format-hint')?.textContent ?? '').includes("registerParser('ini'")`,
+    'missing INI parser hint'
+  );
+  const parserHint = await evaluate(`(() => {
+    const hint = document.querySelector('.format-hint');
+    if (hint === null) {
+      return null;
+    }
+    const rect = hint.getBoundingClientRect();
+    return {
+      text: hint.textContent.replace(/\\s+/g, ' ').trim(),
+      visible: rect.width > 0 && rect.height > 0 && getComputedStyle(hint).visibility !== 'hidden',
+      codes: [...hint.querySelectorAll('code')].map(code => code.textContent.trim()),
+    };
+  })()`);
+  assert.ok(parserHint !== null && parserHint.visible, 'The missing INI parser hint is visible.');
+  assert.match(parserHint.text, /No \.ini parser is registered\./, 'The hint says the INI parser is missing.');
+  assert.match(parserHint.text, /registerParser\('ini', parse\)/, 'The hint shows how to register the INI parser.');
+  assert.deepEqual(
+    parserHint.codes,
+    ['.ini', "registerParser('ini', parse)"],
+    'The hint renders the format and call as code.'
+  );
+
+  await chooseMenuItem('example:customParser');
+  await waitFor(
+    `document.querySelector('.saved-trigger-label')?.textContent === 'Custom Parser Example' && (${savedSchema})?.includes("registerParser('ini'") === true`,
+    'custom parser example restored'
+  );
+  await waitForRun('after restoring the custom parser example');
+
+  await chooseMenuItem('example:dynamicPaths');
+  await waitFor(
+    `document.querySelector('.saved-trigger-label')?.textContent === 'Dynamic Paths Example' && (${savedSchema})?.includes("getOsConfigDir('agordisto-demo')") === true`,
+    'dynamic paths example display'
+  );
+  await waitForRun('after loading the dynamic paths example');
+  await waitFor(`(() => {
+    const rows = [...document.querySelectorAll('.field-row')];
+    const values = Object.fromEntries(rows.map(row => [
+      row.querySelector('.field-path')?.textContent,
+      {
+        value: row.querySelector('.field-value')?.textContent ?? '',
+        source: row.querySelector('.source-pill')?.textContent.trim() ?? '',
+      },
+    ]));
+    return values['paths.configDir']?.value.includes('/home/demo/.config/agordisto-demo') === true &&
+      values['paths.configDir']?.source === 'dynamic' &&
+      values['paths.storageFile']?.value.includes('/home/demo/.config/agordisto-demo/cache/data/dynamic-paths-demo.json') === true &&
+      values['paths.storageFile']?.source === 'dynamic' &&
+      values['server.url']?.value.includes('http://127.0.0.1:8080/') === true &&
+      values['server.url']?.source === 'dynamic';
+  })()`, 'dynamic path and URL field values');
 
   /* Long saved names stay clamped in the menu and clear the tabs. */
   const longName = 'W'.repeat(80);
@@ -1230,7 +1444,84 @@ try {
   assert.match(fieldIssue.message, /field validator rejected this value/i, 'The field validation message is shown.');
   assert.match(fieldIssue.source, /env:RESERVED_SLUG/, 'The field failure names its source.');
 
-  console.log('Editor browser check passed: fallback editing, saved-item undo reset, scroll reset, selection colour, warning, schema globals, worker isolation, and security headers.');
+  /* Deleting every save leaves one empty Untitled save, like Clear. */
+  const deleteState = `(() => {
+    const workspace = JSON.parse(localStorage.getItem(${JSON.stringify(WORKSPACE_STORAGE_KEY)}) ?? 'null');
+    const active = workspace?.items?.find(entry => entry.id === workspace.activeId);
+    return {
+      count: workspace?.items?.length ?? 0,
+      names: (workspace?.items ?? []).map(entry => entry.name),
+      activeIdMatches: workspace?.activeId === active?.id,
+      activeName: active?.name ?? '',
+      sample: active?.sample ?? null,
+      schemaCode: active?.inputs?.schemaCode ?? '',
+      label: document.querySelector('.saved-trigger-label')?.textContent ?? '',
+      schemaText: document.querySelector('.schema-pane .cm-content')?.textContent ?? '',
+    };
+  })()`;
+  const dialogOpen = `[...document.querySelectorAll('.saved-dialog')].some(dialog => dialog.open === true || dialog.hasAttribute('open'))`;
+  const deleteActiveSave = async () => {
+    await chooseMenuItem('delete');
+    await waitFor(dialogOpen, 'delete confirmation dialog');
+    await evaluate(`(() => {
+      const dialog = [...document.querySelectorAll('.saved-dialog')]
+        .find(entry => entry.open === true || entry.hasAttribute('open'));
+      const button = [...dialog.querySelectorAll('wa-button')]
+        .find(entry => entry.textContent.trim() === 'Delete');
+      button.click();
+      return true;
+    })()`);
+    await waitFor(`!(${dialogOpen})`, 'delete dialog closed');
+  };
+
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const state = await evaluate(deleteState);
+    if (
+      state.count === 1 &&
+      state.activeName === 'Untitled' &&
+      state.schemaCode.includes('Add fields to defineConfig') &&
+      state.label === 'Untitled'
+    ) {
+      break;
+    }
+
+    await deleteActiveSave();
+
+    if (state.count === 1) {
+      await waitFor(`(() => {
+        const workspace = JSON.parse(localStorage.getItem(${JSON.stringify(WORKSPACE_STORAGE_KEY)}) ?? 'null');
+        const item = workspace?.items?.[0];
+        return workspace?.items?.length === 1 &&
+          workspace.activeId === item?.id &&
+          item?.name === 'Untitled' &&
+          item?.inputs?.schemaCode?.includes('Add fields to defineConfig') === true &&
+          document.querySelector('.saved-trigger-label')?.textContent === 'Untitled' &&
+          document.querySelector('.schema-pane .cm-content')?.textContent.includes('Add fields to defineConfig') === true;
+      })()`, 'last save replaced by empty save');
+    }
+    else {
+      await waitFor(`(() => {
+        const workspace = JSON.parse(localStorage.getItem(${JSON.stringify(WORKSPACE_STORAGE_KEY)}) ?? 'null');
+        return workspace?.items?.length === ${state.count - 1};
+      })()`, 'save deleted');
+    }
+  }
+
+  const emptied = await evaluate(deleteState);
+  assert.equal(emptied.count, 1, 'Deleting every save leaves one save.');
+  assert.equal(emptied.activeIdMatches, true, 'The remaining save is active.');
+  assert.equal(emptied.activeName, 'Untitled', 'The remaining save is named Untitled.');
+  assert.equal(emptied.sample, null, 'The remaining save is not an example.');
+  assert.equal(emptied.label, 'Untitled', 'The saved-items trigger shows Untitled.');
+  assert.ok(emptied.schemaCode.includes('Add fields to defineConfig'), 'The remaining save uses the empty schema.');
+  assert.ok(emptied.schemaText.includes('Add fields to defineConfig'), 'The editor shows the empty schema.');
+  assert.equal(
+    emptied.names.some(name => name === 'JSON Example' || name === 'YAML Example'),
+    false,
+    'Deleting every save does not bring the examples back.'
+  );
+
+  console.log('Editor browser check passed: fallback editing, saved-item undo reset, scroll reset, selection colour, warning, schema globals, INI highlighting, missing-parser hint, last-save deletion, worker isolation, and security headers.');
 }
 finally {
   try {

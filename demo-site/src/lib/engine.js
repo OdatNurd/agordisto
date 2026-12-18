@@ -72,6 +72,44 @@ function orderedValues(names, implementations, noun) {
 /******************************************************************************/
 
 
+/* Parser extensions registered on one Config. */
+const SCHEMA_PARSERS = new WeakMap();
+
+
+/******************************************************************************/
+
+
+/* Return the parser extensions that a Config registered, such as '.ini'. */
+export function schemaParsers(config) {
+  if (config === null || typeof config !== 'object') {
+    return [];
+  }
+
+  return [...(SCHEMA_PARSERS.get(config) ?? [])];
+}
+
+
+/******************************************************************************/
+
+
+/* Normalize one parser extension name, or return null when it is invalid. */
+function parserExtensionKey(value) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const text = value.trim().toLowerCase();
+  if (text === '' || text === '.') {
+    return null;
+  }
+
+  return text.startsWith('.') === true ? text : `.${text}`;
+}
+
+
+/******************************************************************************/
+
+
 /* Build the schema globals for one evaluation, keeping local type and parser
  * registrations out of the global registries. */
 function createSchemaGlobals() {
@@ -93,12 +131,11 @@ function createSchemaGlobals() {
       throw new TypeError('a parser extension must be a string');
     }
 
-    const text = extension.trim().toLowerCase();
-    if (text === '' || text === '.') {
+    const key = parserExtensionKey(extension);
+    if (key === null) {
       throw new TypeError('a parser extension must not be empty');
     }
 
-    const key = text.startsWith('.') === true ? text : `.${text}`;
     if (typeof parse !== 'function') {
       throw new TypeError(`the parser for '${key}' must be a function`);
     }
@@ -125,7 +162,12 @@ function createSchemaGlobals() {
       next.parsers = { ...localParsers, ...(next.parsers ?? {}) };
     }
 
-    return defineConfig(schema, next);
+    const config = defineConfig(schema, next);
+    const extensions = Object.keys(next.parsers ?? {})
+      .map(parserExtensionKey)
+      .filter(extension => extension !== null);
+    SCHEMA_PARSERS.set(config, [...new Set(extensions)]);
+    return config;
   };
 
   // Give loadEnv() the virtual /app folder and an empty environment by default.
@@ -178,9 +220,8 @@ function errorText(error) {
 /******************************************************************************/
 
 
-/* Evaluate the schema editor code. T
- *
- * he code is a function body and has to return the result of defineConfig().
+/* Evaluate the schema editor code. The code is a function body and has to
+ * return the result of defineConfig().
  * When options.files is given, those virtual files are put in place first so a
  * schema can call loadEnv() during evaluation and see the same files the
  * following load will read. */
@@ -275,6 +316,20 @@ function safeDescribe(config) {
 /******************************************************************************/
 
 
+/* Return sampleConfig() output, or null when the config is not usable yet. */
+function safeSampleConfig(config) {
+  try {
+    return config.sampleConfig();
+  }
+  catch {
+    return null;
+  }
+}
+
+
+/******************************************************************************/
+
+
 /* Schema defaults for the read-only Defaults tab. Static defaults come from
  * Config#default(); dynamic and runtime defaults have no static value. */
 function defaultEntries(config) {
@@ -346,6 +401,8 @@ function failureResult(config, warnings, error) {
     dump: null,
     describe: safeDescribe(config),
     defaults: defaultEntries(config),
+    sampleConfig: safeSampleConfig(config),
+    parsers: schemaParsers(config),
   };
 }
 
@@ -388,6 +445,8 @@ function successResult(config, warnings) {
     dump,
     describe: described,
     defaults: defaultEntries(config),
+    sampleConfig: safeSampleConfig(config),
+    parsers: schemaParsers(config),
   };
 }
 
@@ -471,6 +530,8 @@ export function loadInputs(options = {}) {
       dump: null,
       describe: [],
       defaults: [],
+      sampleConfig: null,
+      parsers: [],
     };
   }
 
@@ -489,6 +550,8 @@ export function loadInputs(options = {}) {
         dump: null,
         describe: safeDescribe(config),
         defaults: defaultEntries(config),
+        sampleConfig: safeSampleConfig(config),
+        parsers: schemaParsers(config),
       };
     }
 

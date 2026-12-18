@@ -15,13 +15,20 @@
     parseCli = $bindable(),
     cliPreview = null,
     defaults = [],
+    registeredParsers = [],
     schemaReady = false,
   } = $props();
 
   const currentFormat = $derived(FORMATS[configFormatFor(configFormat)]);
 
-  // Strict JSON is a subset of JSON5, so it shares the JSON5 highlighting.
-  const configLanguage = $derived(configFormat === 'yaml' ? 'yaml' : 'json5');
+  const configLanguage = $derived(currentFormat.editorLanguage);
+  const parserExtension = $derived(currentFormat.parserExtension ?? '');
+  const missingParser = $derived(
+    schemaReady === true &&
+    configEnabled === true &&
+    parserExtension !== '' &&
+    registeredParsers.includes(parserExtension) === false
+  );
   const cliCountText = $derived(
     cliPreview === null
       ? ''
@@ -78,8 +85,8 @@
 
 <div class="input-layers">
   <p class="panel-sub">
-    Highest precedence first: each layer overrides the tabs to its right. The last tab shows
-    schema defaults and is read-only.
+    Input layers by precedence. Each layer overrides the layers to its right.
+    Schema defaults are last, and are read-only.
   </p>
 
   <wa-tab-group
@@ -115,7 +122,7 @@
       <div class="pane-body">
         <div class="pane-head">
           <p class="panel-sub">
-            The highest layer. Quoted values and short option groups are supported.
+            Simulated command line. Quoted values and short option groups are supported.
           </p>
           <div class="switch-wrap">
             <wa-switch
@@ -162,8 +169,8 @@
       <div class="pane-body">
         <div class="pane-head">
           <p class="panel-sub">
-            Shown as <code>process.env</code>; these values win over <code>.env</code> and the
-            config file.
+            Simulated <code>process.env</code>; these values win over <code>.env</code> and the
+            config file contents.
           </p>
           <div class="panel-actions">
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -228,7 +235,7 @@
       <div class="pane-body editor-pane">
         <div class="pane-head">
           <p class="panel-sub">
-            Virtual file <code>/app/.env</code>, read with the dotenv rules of Node 24.
+            Virtual <code>/app/.env</code> file.
           </p>
           <div class="switch-wrap">
             <wa-switch
@@ -254,9 +261,7 @@
       <div class="pane-body editor-pane">
         <div class="pane-head">
           <p class="panel-sub">
-            YAML, JSON and JSON5 work out of the box. This file is
-            <code>/app/{currentFormat.filename}</code>, above <code>.env</code> and below the
-            environment.
+            Virtual <code>/app/{currentFormat.filename}</code> file.
           </p>
           <div class="switch-wrap">
             <wa-switch
@@ -280,6 +285,12 @@
             <wa-option value={value}>{format.label}</wa-option>
           {/each}
         </wa-select>
+        {#if missingParser}
+          <p class="inline-hint format-hint" role="status">
+            No <code>{parserExtension}</code> parser is registered. Add
+            <code>registerParser('{parserExtension.slice(1)}', parse)</code> to the schema.
+          </p>
+        {/if}
         <CodeEditor
           value={configContent}
           language={configLanguage}
@@ -294,8 +305,8 @@
       <div class="pane-body">
         <div class="pane-head">
           <p class="panel-sub">
-            Static defaults from the current schema. This tab is read-only; edit the schema to change
-            them.
+            Static defaults from the current schema. This tab is read-only; edit
+            the schema to change defaults.
           </p>
         </div>
 

@@ -206,6 +206,15 @@ a:hover {
   line-height: var(--wa-line-height-normal);
 }
 
+.format-hint {
+  color: var(--wa-color-text-normal);
+  background: var(--wa-color-warning-fill-quiet);
+  border: var(--wa-border-width-s) solid var(--wa-color-warning-border-quiet);
+  border-radius: var(--wa-border-radius-s);
+  padding-block: var(--wa-space-2xs);
+  padding-inline: var(--wa-space-xs);
+}
+
 .intro-lede code,
 .panel-sub code,
 .inline-hint code,
@@ -388,6 +397,19 @@ wa-dialog.saved-dialog {
   display: flex;
   justify-content: flex-end;
   gap: var(--wa-space-xs);
+}
+
+.saved-example .saved-item-label {
+  max-inline-size: 14rem;
+}
+
+.saved-example-description {
+  display: block;
+  max-inline-size: 14rem;
+  margin-block-start: 1px;
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-2xs);
+  line-height: var(--wa-line-height-condensed);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -927,9 +949,9 @@ wa-callout.warning-callout {
 }
 
 /* Overlay the status pill on the tab row only when the panel is wide enough for
- * the four tabs and the longest status text. Narrow panels and larger text
+ * the five tabs and the longest status text. Narrow panels and larger text
  * settings fall back to a separate right-aligned row above the tabs. */
-@container (min-width: 27rem) {
+@container (min-width: 32rem) {
   .results-tabs-wrap {
     position: relative;
   }

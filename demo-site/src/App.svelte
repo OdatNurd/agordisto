@@ -2,14 +2,15 @@
   import { SCHEMA_GLOBAL_NAMES } from './lib/api-names.js';
   import { tokenizeArguments } from './lib/arguments.js';
   import { createEngineClient } from './lib/engine-client.js';
+  import { SAMPLES } from './lib/examples.js';
   import { libraryVersion } from './lib/version.js';
   import {
     activateExample,
     copyName,
     createItem,
-    createWorkspace,
     defaultInputs,
     emptyInputs,
+    emptyWorkspace,
     readWorkspace,
     renameName,
     restoreInputs,
@@ -28,6 +29,9 @@
   import CodeEditor from './components/CodeEditor.svelte';
   import InputLayers from './components/InputLayers.svelte';
   import SavedItemsMenu from './components/SavedItemsMenu.svelte';
+
+  const sampleMenu = Object.entries(SAMPLES)
+    .map(([kind, sample]) => ({ kind, name: sample.name, description: sample.description }));
 
   let workspace = readWorkspace();
   const initialItem = workspace.items.find(item => item.id === workspace.activeId)
@@ -303,7 +307,7 @@
     workspace.items = workspace.items.filter(item => item.id !== activeId);
 
     if (remaining.length === 0) {
-      workspace = createWorkspace();
+      workspace = emptyWorkspace();
       savedItems = workspace.items.map(item => ({ id: item.id, name: item.name }));
       activeId = workspace.activeId;
       applyInputs(workspace.items[0].inputs);
@@ -446,11 +450,11 @@
   <main class="page">
     <section class="intro" aria-labelledby="intro-title">
       <div class="intro-copy">
-        <h1 id="intro-title">Configuration, resolved in your browser.</h1>
+        <h1 id="intro-title">Configuration playground, right in your browser.</h1>
         <p class="intro-lede">
-          Write a schema with <code>defineConfig()</code>, feed it values from four input layers,
-          and inspect what <strong>@odatnurd/agordisto</strong> resolves. This demo runs the real
-          library source in your browser.
+          Write a schema with <code>defineConfig()</code>, feed it values from
+          four input layers, and inspect what <strong>agordisto</strong>
+          resolves. This demo runs the real library source in the browser.
         </p>
       </div>
       <p class="saved-input-warning" role="note">Demo only: saved items and inputs stay in this browser's local storage. Do not paste real secrets or passwords!</p>
@@ -462,6 +466,7 @@
           <div class="workbench-tabs-wrap">
             <SavedItemsMenu
               items={savedItems}
+              samples={sampleMenu}
               {activeId}
               {activeName}
               {storageOk}
@@ -503,7 +508,7 @@
               <div class="tab-pane options-pane">
                 <wa-select
                   class="full-width"
-                  label="Unknown keys (strict)"
+                  label="Unknown keys"
                   appearance="outlined"
                   size="s"
                   value={inputs.strict}
@@ -522,11 +527,11 @@
                     Expand .env references
                   </wa-switch>
                   <p class="inline-hint">
-                    Resolve <code>{'${NAME}'}</code> inside <code>.env</code> from the environment panel.
+                    Resolve <code>{'${NAME}'}</code> and <code>{'${NAME:-default}'}</code> inside <code>.env</code> from the environment panel.
                   </p>
                 </div>
                 <p class="inline-hint">
-                  <code>populateProcessEnv</code> is off. Loads never touch a real process environment.
+                  <code>populateProcessEnv</code> is disabled in this browser demo.
                 </p>
               </div>
             </wa-tab-panel>
@@ -544,6 +549,7 @@
                 bind:parseCli={inputs.parseCli}
                 {cliPreview}
                 defaults={result?.defaults ?? []}
+                registeredParsers={result?.parsers ?? []}
                 schemaReady={result !== null}
               />
             </wa-tab-panel>

@@ -10,9 +10,12 @@ import {
   tokenizeArguments,
   rowsToEnv,
   SchemaError,
+  schemaParsers,
   libraryVersion,
+  iniParser,
   WORKSPACE_STORAGE_KEY,
   SAMPLES,
+  FORMATS,
   defaultInputs,
   sampleInputs,
   emptyInputs,
@@ -22,6 +25,7 @@ import {
   writeWorkspace,
   createItem,
   createWorkspace,
+  emptyWorkspace,
   copyName,
   untitledName,
   activateExample,
@@ -82,6 +86,53 @@ const baseOptions = (config, overrides = {}) => ({
 
 /* Find one field result by its dotted path. */
 const fieldOf = (result, path) => result.fields.find(field => field.path === path);
+
+
+/******************************************************************************/
+
+
+/* Tokenize one INI line with a minimal CodeMirror stream. */
+function iniTokens(line) {
+  const state = iniParser.startState();
+  let pos = 0;
+  const stream = {
+    string: line,
+    get pos() {
+      return pos;
+    },
+    set pos(value) {
+      pos = value;
+    },
+    sol: () => pos === 0,
+    eol: () => pos >= line.length,
+    skipToEnd() {
+      pos = line.length;
+    },
+    match(pattern) {
+      const found = pattern.exec(line.slice(pos));
+      if (found === null) {
+        return null;
+      }
+      pos += found[0].length;
+      return found;
+    },
+  };
+  const tokens = [];
+
+  while (pos < line.length) {
+    const start = pos;
+    const token = iniParser.token(stream, state);
+    if (pos === start) {
+      pos += 1;
+      continue;
+    }
+    if (token !== null) {
+      tokens.push([line.slice(start, pos), token]);
+    }
+  }
+
+  return tokens;
+}
 
 
 /******************************************************************************/
@@ -161,6 +212,16 @@ aegis.test`Default example loads every layer`(() => {
     $.eq(fieldOf(result, 'server.port').short, 'p'),
     $.eq(typeof fieldOf(result, 'server.port').doc, 'string')
   );
+
+  $.check`sampleConfig holds only the static schema defaults`(
+    $.deepEquals(result.sampleConfig, {
+      app: { name: 'Agordisto Demo' },
+      server: { host: '127.0.0.1', port: 3000 },
+      debug: false,
+      timeout: '30s',
+      tags: ['demo'],
+    })
+  );
 });
 
 
@@ -215,7 +276,8 @@ aegis.test`Validation and parse errors are structured`(() => {
     $.eq(missing.error.errors.some(entry => entry.path === 'api_key' && entry.code === 'missing'), true),
     $.eq(missing.error.errors.some(entry => entry.path === 'server.port'), false),
     $.eq(missing.fields.length, 0),
-    $.eq(Array.isArray(missing.describe), true)
+    $.eq(Array.isArray(missing.describe), true),
+    $.eq(missing.sampleConfig?.app?.name, 'Agordisto Demo')
   );
 
   const badPort = loadInputs(baseOptions(config, {
@@ -343,6 +405,289 @@ aegis.test`Config formats and strict modes`(() => {
   $.check`strict warn returns a warning and still loads`(
     $.eq(strictWarn.ok, true, strictWarn.error?.message),
     $.eq(strictWarn.warnings.length > 0, true)
+  );
+});
+
+
+/******************************************************************************/
+
+
+aegis.test`INI highlighting`(() => {
+  $.check`INI sections, comments, keys and typed values get token names`(
+    $.deepEquals(iniTokens('[app]'), [['[app]', 'header']]),
+    $.deepEquals(iniTokens('; a comment'), [['; a comment', 'comment']]),
+    $.deepEquals(iniTokens('  # another comment'), [['# another comment', 'comment']]),
+    $.deepEquals(iniTokens('port = 4100'), [
+      ['port', 'propertyName'],
+      ['=', 'operator'],
+      ['4100', 'number'],
+    ]),
+    $.deepEquals(iniTokens('debug = true'), [
+      ['debug', 'propertyName'],
+      ['=', 'operator'],
+      ['true', 'bool'],
+    ]),
+    $.deepEquals(iniTokens('name = Custom Parser Demo'), [
+      ['name', 'propertyName'],
+      ['=', 'operator'],
+      ['Custom Parser Demo', 'string'],
+    ]),
+    $.deepEquals(iniTokens('name Custom Parser'), [['name Custom Parser', 'invalid']]),
+    $.deepEquals(iniTokens('[unclosed'), [['[unclosed', 'invalid']]),
+    $.deepEquals(iniTokens('[broken = x'), [['[broken = x', 'invalid']])
+  );
+});
+
+
+/******************************************************************************/
+
+
+aegis.test`Baked-in samples`(() => {
+  const loaded = {};
+
+  for (const kind of Object.keys(SAMPLES)) {
+    const inputs = sampleInputs(kind);
+    loaded[kind] = loadInputs({
+      config: evaluateSchema(inputs.schemaCode),
+      ...inputs,
+    });
+  }
+
+  $.check`every sample loads without errors or warnings`(
+    ...Object.keys(SAMPLES).map(kind => $.eq(loaded[kind].ok, true, loaded[kind].error?.message)),
+    ...Object.keys(SAMPLES).map(kind => $.eq(loaded[kind].warnings.length, 0, loaded[kind].warnings.join('\n')))
+  );
+
+  const custom = sampleInputs('customType');
+  const customResult = loaded.customType;
+  $.check`the custom type sample has its own schema and inputs`(
+    $.eq(SAMPLES.customType.name, 'Custom Type Example'),
+    $.eq(custom.schemaCode.includes("registerType('size'"), true),
+    $.eq(custom.schemaCode.includes('defineConfig'), true),
+    $.eq(custom.envRows.length, 1),
+    $.eq(custom.dotenvContent.includes('PREVIEW_SIZE=512kb'), true),
+    $.eq(custom.configContent.includes('iconSize: "64kb"'), true),
+    $.eq(custom.cliText, '--chunk-size 2mb')
+  );
+
+  $.check`the custom type sample reads every layer through its custom type`(
+    $.eq(customResult.ok, true, customResult.error?.message),
+    $.eq(fieldOf(customResult, 'uploads.maxSize').type, 'size'),
+    $.eq(fieldOf(customResult, 'uploads.maxSize').value, 6 * 1024 * 1024),
+    $.eq(fieldOf(customResult, 'uploads.maxSize').source, 'env:UPLOAD_MAX_SIZE'),
+    $.eq(fieldOf(customResult, 'uploads.previewSize').type, 'size'),
+    $.eq(fieldOf(customResult, 'uploads.previewSize').value, 512 * 1024),
+    $.eq(fieldOf(customResult, 'uploads.previewSize').source, 'env:PREVIEW_SIZE'),
+    $.eq(fieldOf(customResult, 'uploads.iconSize').type, 'size'),
+    $.eq(fieldOf(customResult, 'uploads.iconSize').value, 65536),
+    $.eq(fieldOf(customResult, 'uploads.iconSize').source, 'file:config.json5'),
+    $.eq(fieldOf(customResult, 'uploads.chunkSize').type, 'size'),
+    $.eq(fieldOf(customResult, 'uploads.chunkSize').value, 2 * 1024 * 1024),
+    $.eq(fieldOf(customResult, 'uploads.chunkSize').source, 'cli:--chunk-size'),
+    $.deepEquals(customResult.sampleConfig, {
+      uploads: {
+        maxSize: 5 * 1024 * 1024,
+        previewSize: 256 * 1024,
+        iconSize: 32 * 1024,
+        chunkSize: 1024 * 1024,
+      },
+    })
+  );
+
+  const invalid = loadInputs({
+    config: evaluateSchema(custom.schemaCode),
+    ...custom,
+    cliText: '--max-size huge',
+  });
+  $.check`the custom type rejects a value that is not a size`(
+    $.eq(invalid.ok, false),
+    $.eq(invalid.error.name, 'ConfigValidationError'),
+    $.eq(invalid.error.errors.length, 1),
+    $.eq(invalid.error.errors[0].path, 'uploads.maxSize'),
+    $.eq(invalid.error.errors[0].source, 'cli:--max-size'),
+    $.eq(
+      invalid.error.errors[0].message.includes('expected a byte size such as 512kb or 2mb'),
+      true,
+      invalid.error.errors[0].message
+    ),
+    $.eq(
+      invalid.error.errors[0].message.includes('or a byte count such as 65536'),
+      true,
+      invalid.error.errors[0].message
+    )
+  );
+
+  const numericConfig = loadInputs({
+    config: evaluateSchema(custom.schemaCode),
+    ...custom,
+    configContent: custom.configContent.replace('iconSize: "64kb"', 'iconSize: 65536'),
+  });
+  $.check`the custom type also reads a byte count from a config file`(
+    $.eq(numericConfig.ok, true, numericConfig.error?.message),
+    $.eq(fieldOf(numericConfig, 'uploads.iconSize').value, 65536),
+    $.eq(fieldOf(numericConfig, 'uploads.iconSize').source, 'file:config.json5')
+  );
+
+  const invalidConfig = loadInputs({
+    config: evaluateSchema(custom.schemaCode),
+    ...custom,
+    configContent: custom.configContent.replace('iconSize: "64kb"', 'iconSize: "huge"'),
+  });
+  $.check`the custom type rejects size text it cannot read in a config file`(
+    $.eq(invalidConfig.ok, false),
+    $.eq(invalidConfig.error.name, 'ConfigValidationError'),
+    $.eq(invalidConfig.error.errors.length, 1),
+    $.eq(invalidConfig.error.errors[0].path, 'uploads.iconSize'),
+    $.eq(invalidConfig.error.errors[0].source, 'file:config.json5'),
+    $.eq(
+      invalidConfig.error.errors[0].message.includes('expected a byte size such as 512kb or 2mb'),
+      true,
+      invalidConfig.error.errors[0].message
+    )
+  );
+
+  const parser = sampleInputs('customParser');
+  const parserResult = loaded.customParser;
+  $.check`the custom parser sample has its own schema and INI inputs`(
+    $.eq(SAMPLES.customParser.name, 'Custom Parser Example'),
+    $.eq(parser.schemaCode.includes("registerParser('ini'"), true),
+    $.eq(parser.schemaCode.includes('parserError'), true),
+    $.eq(parser.configFormat, 'ini'),
+    $.eq(FORMATS.ini.editorLanguage, 'ini'),
+    $.eq(FORMATS.ini.parserExtension, '.ini'),
+    $.eq(parser.configContent.includes('; The call to registerParser() adds this INI format'), true),
+    $.eq(parser.configContent.includes('[features]'), true),
+    $.eq(parser.dotenvContent.includes('config.ini'), true),
+    $.eq(parser.envRows.length, 0),
+    $.eq(parser.cliText, ''),
+    $.deepEquals(parserResult.parsers, ['.ini']),
+    $.deepEquals(loaded.json.parsers, [])
+  );
+
+  $.check`every sample has a short description for the Examples menu`(
+    ...Object.values(SAMPLES).map(sample => $.eq(
+      typeof sample.description === 'string' && sample.description.length > 0,
+      true,
+      `${sample.name} needs a description`
+    ))
+  );
+
+  $.check`the custom parser sample reads typed values from the INI file`(
+    $.eq(parserResult.ok, true, parserResult.error?.message),
+    $.eq(fieldOf(parserResult, 'app.name').value, 'Custom Parser Demo'),
+    $.eq(fieldOf(parserResult, 'app.name').source, 'file:config.ini'),
+    $.eq(fieldOf(parserResult, 'app.port').value, 4100),
+    $.eq(fieldOf(parserResult, 'app.port').source, 'file:config.ini'),
+    $.eq(fieldOf(parserResult, 'app.debug').value, true),
+    $.eq(fieldOf(parserResult, 'app.debug').source, 'file:config.ini'),
+    $.eq(fieldOf(parserResult, 'features.theme').value, 'dark'),
+    $.eq(fieldOf(parserResult, 'features.beta').value, false),
+    $.eq(fieldOf(parserResult, 'features.max_uploads').value, 12),
+    $.eq(fieldOf(parserResult, 'features.max_uploads').source, 'file:config.ini'),
+    $.deepEquals(parserResult.sampleConfig, {
+      app: { name: 'INI Demo', port: 3000, debug: false },
+      features: { theme: 'light', beta: false, max_uploads: 5 },
+    })
+  );
+
+  const dynamicPaths = sampleInputs('dynamicPaths');
+  const dynamicResult = loaded.dynamicPaths;
+  $.check`the dynamic paths sample roots folders and files with getOsConfigDir()`(
+    $.eq(SAMPLES.dynamicPaths.name, 'Dynamic Paths Example'),
+    $.eq(dynamicPaths.schemaCode.includes("getOsConfigDir('agordisto-demo')"), true),
+    $.eq(dynamicPaths.cliText, ''),
+    $.eq(dynamicResult.ok, true, dynamicResult.error?.message),
+    $.eq(fieldOf(dynamicResult, 'app.name').value, 'Dynamic Paths Demo'),
+    $.eq(fieldOf(dynamicResult, 'app.name').source, 'file:config.json5'),
+    $.eq(fieldOf(dynamicResult, 'paths.configDir').value, '/home/demo/.config/agordisto-demo'),
+    $.eq(fieldOf(dynamicResult, 'paths.configDir').source, 'dynamic'),
+    $.eq(fieldOf(dynamicResult, 'paths.cacheDir').value, '/home/demo/.config/agordisto-demo/cache'),
+    $.eq(fieldOf(dynamicResult, 'paths.cacheDir').source, 'dynamic'),
+    $.eq(fieldOf(dynamicResult, 'paths.logFile').value, '/home/demo/.config/agordisto-demo/logs/app.log'),
+    $.eq(fieldOf(dynamicResult, 'paths.logFile').source, 'dynamic'),
+    $.eq(
+      fieldOf(dynamicResult, 'paths.storageFile').value,
+      '/home/demo/.config/agordisto-demo/cache/data/dynamic-paths-demo.json'
+    ),
+    $.eq(fieldOf(dynamicResult, 'paths.storageFile').source, 'dynamic'),
+    $.eq(fieldOf(dynamicResult, 'server.host').value, '127.0.0.1'),
+    $.eq(fieldOf(dynamicResult, 'server.host').source, 'file:config.json5'),
+    $.eq(fieldOf(dynamicResult, 'server.port').value, 8080),
+    $.eq(fieldOf(dynamicResult, 'server.port').source, 'env:PORT'),
+    $.eq(fieldOf(dynamicResult, 'server.url').value, 'http://127.0.0.1:8080/'),
+    $.eq(fieldOf(dynamicResult, 'server.url').source, 'dynamic')
+  );
+
+  const movedPaths = loadInputs({
+    config: evaluateSchema(dynamicPaths.schemaCode),
+    ...dynamicPaths,
+    cliText: '--config-dir "/srv/agordisto" --port 9000 --name "Ops Bot"',
+  });
+  $.check`overriding the root path or port recomputes the dependent dynamic defaults`(
+    $.eq(movedPaths.ok, true, movedPaths.error?.message),
+    $.eq(fieldOf(movedPaths, 'paths.configDir').value, '/srv/agordisto'),
+    $.eq(fieldOf(movedPaths, 'paths.configDir').source, 'cli:--config-dir'),
+    $.eq(fieldOf(movedPaths, 'paths.cacheDir').value, '/srv/agordisto/cache'),
+    $.eq(fieldOf(movedPaths, 'paths.logFile').value, '/srv/agordisto/logs/app.log'),
+    $.eq(fieldOf(movedPaths, 'paths.storageFile').value, '/srv/agordisto/cache/data/ops-bot.json'),
+    $.eq(fieldOf(movedPaths, 'server.url').value, 'http://127.0.0.1:9000/'),
+    $.eq(fieldOf(movedPaths, 'server.url').source, 'dynamic')
+  );
+
+  const envPaths = loadInputs({
+    config: evaluateSchema(dynamicPaths.schemaCode),
+    ...dynamicPaths,
+    envRows: [
+      { name: 'APP_CONFIG_DIR', value: '/srv/env-config/' },
+      { name: 'APP_NAME', value: 'Inventory API' },
+      { name: 'PORT', value: '7000' },
+    ],
+  });
+  $.check`environment overrides also update the dynamic paths and URL`(
+    $.eq(envPaths.ok, true, envPaths.error?.message),
+    $.eq(fieldOf(envPaths, 'paths.configDir').value, '/srv/env-config/'),
+    $.eq(fieldOf(envPaths, 'paths.configDir').source, 'env:APP_CONFIG_DIR'),
+    $.eq(fieldOf(envPaths, 'paths.cacheDir').value, '/srv/env-config/cache'),
+    $.eq(fieldOf(envPaths, 'paths.logFile').value, '/srv/env-config/logs/app.log'),
+    $.eq(fieldOf(envPaths, 'paths.storageFile').value, '/srv/env-config/cache/data/inventory-api.json'),
+    $.eq(fieldOf(envPaths, 'server.url').value, 'http://127.0.0.1:7000/'),
+    $.eq(fieldOf(envPaths, 'server.url').source, 'dynamic')
+  );
+
+  const badRoots = ['', 'relative/path'].map(value => loadInputs({
+    config: evaluateSchema(dynamicPaths.schemaCode),
+    ...dynamicPaths,
+    envRows: [{ name: 'APP_CONFIG_DIR', value }],
+  }));
+  $.check`blank or relative config folders are rejected`(
+    ...badRoots.map(result => $.eq(result.ok, false)),
+    ...badRoots.map(result => $.eq(result.error.name, 'ConfigValidationError')),
+    ...badRoots.map(result => $.eq(
+      result.error.errors.some(entry =>
+        entry.path === 'paths.configDir' &&
+        entry.source === 'env:APP_CONFIG_DIR' &&
+        entry.message.includes('expected an absolute folder path')),
+      true
+    ))
+  );
+
+  const brokenParser = loadInputs({
+    config: evaluateSchema(parser.schemaCode),
+    ...parser,
+    configContent: '[app]\nname Custom Parser\n',
+  });
+  $.check`the custom parser reports a bad line with its position`(
+    $.eq(brokenParser.ok, false),
+    $.eq(brokenParser.error.name, 'ConfigValidationError'),
+    $.eq(brokenParser.error.errors.length, 1),
+    $.eq(brokenParser.error.errors[0].code, 'parse'),
+    $.eq(brokenParser.error.errors[0].source, 'file:config.ini'),
+    $.eq(
+      brokenParser.error.errors[0].message.includes('expected "key = value" or "[section]"'),
+      true,
+      brokenParser.error.errors[0].message
+    ),
+    $.eq(brokenParser.error.errors[0].message.includes('line 2, column 1'), true, brokenParser.error.errors[0].message)
   );
 });
 
@@ -580,6 +925,25 @@ aegis.test`Schema evaluation and console`(() => {
     $.eq(caught(() => evaluateSchema('return defineConfig({});')).error, null),
     $.eq(typeof scoped.load, 'function')
   );
+
+  const registered = evaluateSchema(`
+    registerParser('INI', () => ({}));
+    return defineConfig({});
+  `);
+  const optionsParsers = evaluateSchema(`
+    return defineConfig({}, { parsers: { '.toml': () => ({}) } });
+  `);
+  const throwawayParser = evaluateSchema(`
+    defineConfig({}, { parsers: { '.ini': () => ({}) } });
+    return defineConfig({});
+  `);
+  $.check`schema evaluation exposes the parser extensions on the returned Config`(
+    $.deepEquals(schemaParsers(registered), ['.ini']),
+    $.deepEquals(schemaParsers(optionsParsers), ['.toml']),
+    $.deepEquals(schemaParsers(throwawayParser), []),
+    $.deepEquals(schemaParsers(scoped), []),
+    $.deepEquals(schemaParsers(null), [])
+  );
 });
 
 
@@ -609,7 +973,8 @@ aegis.test`Console expressions`(() => {
   const snapshot = snapshotConfig(config, []);
   $.check`snapshotConfig reflects a console set() in the fields list`(
     $.eq(snapshot.ok, true, snapshot.error?.message),
-    $.eq(fieldOf(snapshot, 'server.port').value, 9090)
+    $.eq(fieldOf(snapshot, 'server.port').value, 9090),
+    $.eq(snapshot.sampleConfig.server.port, 3000)
   );
 
   const badSet = evaluateExpression("set('server.port', 'nope')", config);
@@ -716,6 +1081,17 @@ aegis.test`Saved items in localStorage`(() => {
     $.eq(createItem(copyName(SAMPLES.yaml.name, initial.items), sampleInputs('yaml')).sample, null)
   );
 
+  const oldCustom = restoreWorkspace({
+    version: 1,
+    activeId: 'old-custom',
+    items: [
+      { id: 'old-custom', name: SAMPLES.customType.name, inputs: sampleInputs('customType') },
+    ],
+  });
+  $.check`an old save named after the custom type sample gains its sample kind`(
+    $.eq(oldCustom.items[0].sample, 'customType')
+  );
+
   const switching = createWorkspace();
   const switchingJson = switching.items[0];
   const switchingYaml = switching.items[1];
@@ -755,6 +1131,39 @@ aegis.test`Saved items in localStorage`(() => {
     $.eq(missing.items.length, 2),
     $.eq(missing.activeId, recreated.item.id),
     $.deepEquals(recreated.item.inputs, sampleInputs('yaml'))
+  );
+
+  const withCustom = createWorkspace();
+  const loadedCustom = activateExample(withCustom, 'customType');
+  $.check`loading the custom type example creates its save beside the starting saves`(
+    $.eq(loadedCustom.created, true),
+    $.eq(loadedCustom.item.name, SAMPLES.customType.name),
+    $.eq(loadedCustom.item.sample, 'customType'),
+    $.eq(withCustom.items.length, 3),
+    $.eq(withCustom.items[0].sample, 'json'),
+    $.eq(withCustom.items[1].sample, 'yaml'),
+    $.eq(withCustom.activeId, loadedCustom.item.id),
+    $.deepEquals(loadedCustom.item.inputs, sampleInputs('customType'))
+  );
+
+  const loadedCustomAgain = activateExample(withCustom, 'customType');
+  $.check`loading the custom type example again resets the same save`(
+    $.eq(loadedCustomAgain.created, false),
+    $.eq(loadedCustomAgain.item.id, loadedCustom.item.id),
+    $.eq(withCustom.items.length, 3)
+  );
+
+  const withParser = createWorkspace();
+  const loadedParser = activateExample(withParser, 'customParser');
+  $.check`loading the custom parser example creates its save beside the starting saves`(
+    $.eq(loadedParser.created, true),
+    $.eq(loadedParser.item.name, SAMPLES.customParser.name),
+    $.eq(loadedParser.item.sample, 'customParser'),
+    $.eq(withParser.items.length, 3),
+    $.eq(withParser.items[0].sample, 'json'),
+    $.eq(withParser.items[1].sample, 'yaml'),
+    $.eq(withParser.activeId, loadedParser.item.id),
+    $.deepEquals(loadedParser.item.inputs, sampleInputs('customParser'))
   );
 
   const custom = createItem(SAMPLES.yaml.name, sampleInputs('json'));
@@ -818,6 +1227,23 @@ aegis.test`Saved items in localStorage`(() => {
 
   $.check`a different stored version falls back to the examples`(
     $.eq(restoreWorkspace({ version: 2, activeId: 'a', items: [] }).items[0].name, SAMPLES.json.name)
+  );
+
+  const emptied = restoreWorkspace({ version: 1, activeId: 'gone', items: [] });
+  $.check`an empty saved workspace becomes one empty save, not the examples`(
+    $.eq(emptied.items.length, 1),
+    $.eq(emptied.items[0].name, 'Untitled'),
+    $.eq(emptied.items[0].sample, null),
+    $.eq(emptied.activeId, emptied.items[0].id),
+    $.deepEquals(emptied.items[0].inputs, restoreInputs(emptyInputs())),
+    $.deepEquals(emptyWorkspace().items[0].inputs, restoreInputs(emptyInputs()))
+  );
+
+  const corruptOnly = restoreWorkspace({ version: 1, activeId: 'x', items: [null, { id: '' }] });
+  $.check`a workspace with only corrupt items falls back to the examples`(
+    $.eq(corruptOnly.items.length, 2),
+    $.eq(corruptOnly.items[0].name, SAMPLES.json.name),
+    $.eq(corruptOnly.items[1].name, SAMPLES.yaml.name)
   );
 
   values.set(WORKSPACE_STORAGE_KEY, JSON.stringify({

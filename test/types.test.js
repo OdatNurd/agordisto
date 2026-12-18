@@ -89,6 +89,7 @@ writeFile(filesDir, 'list-quoted-double.env', 'VALUE="a\\\\,b,c"\n');
 writeFile(filesDir, 'list-newline.env', 'VALUE="a\\nb,c"\n');
 writeFile(filesDir, 'items.json', '{"value": ["a", 3]}');
 writeFile(filesDir, 'duration.json', '{"value": "1h30m"}');
+writeFile(filesDir, 'shout.json', '{"value": "hello"}');
 writeFile(filesDir, 'cidr.json', '{"value": "172.36.1.0/24"}');
 writeFile(filesDir, 'cidr-object.json', '{"value": {"address": "10.1.0.0", "prefix": 16}}');
 
@@ -773,6 +774,14 @@ aegis.test`Custom Types`(() => {
   // A custom type can be the item type of an array.
   $.check`a custom type works as an item type`(
     $.deepEquals(envValue({ type: 'array', items: 'shout' }, 'a,b'), ['A', 'B'])
+  );
+
+  // A custom type sees and coerces strings from a config file too.
+  $.check`a custom type coerces a string from a config file`(
+    $.eq(
+      value({ type: 'shout' }, { files: ['shout.json'], cwd: filesDir }),
+      'HELLO'
+    )
   );
 
   // A type given to defineConfig applies to that config only.

@@ -43,17 +43,13 @@ export function defaultInputs() {
 /******************************************************************************/
 
 
-/* Return the inputs for a built-in sample of the given kind, with the default
- * inputs as the * base. */
+/* Return the inputs for a baked-in sample of the given kind. The sample's own
+ * input changes sit over the default inputs, and the result is restored so
+ * every field is valid and copied. */
 export function sampleInputs(kind = 'json') {
   const sample = SAMPLES[sampleKind(kind)];
 
-  return {
-    ...defaultInputs(),
-    dotenvContent: sample.dotenvContent,
-    configFormat: sample.configFormat,
-    configContent: sample.configContent,
-  };
+  return restoreInputs({ ...defaultInputs(), ...sample.inputs });
 }
 
 
@@ -187,12 +183,10 @@ export function sampleKind(kind) {
 /* Infer the sample kind for old saves that stored only the built-in sample
  * name. */
 function sampleKindFromName(name) {
-  if (name === SAMPLES.json.name) {
-    return 'json';
-  }
-
-  if (name === SAMPLES.yaml.name) {
-    return 'yaml';
+  for (const [kind, sample] of Object.entries(SAMPLES)) {
+    if (sample.name === name) {
+      return kind;
+    }
   }
 
   return null;
@@ -229,6 +223,21 @@ export function createWorkspace() {
     version: WORKSPACE_VERSION,
     activeId: json.id,
     items: [json, yaml],
+  };
+}
+
+
+/******************************************************************************/
+
+
+/* Create a cleared workspace with one empty save. */
+export function emptyWorkspace() {
+  const item = createItem(untitledName([]), emptyInputs());
+
+  return {
+    version: WORKSPACE_VERSION,
+    activeId: item.id,
+    items: [item],
   };
 }
 
@@ -287,7 +296,7 @@ export function restoreWorkspace(raw) {
   }
 
   if (items.length === 0) {
-    return createWorkspace();
+    return raw.items.length === 0 ? emptyWorkspace() : createWorkspace();
   }
 
   const activeId = typeof raw.activeId === 'string' && seen.has(raw.activeId) === true

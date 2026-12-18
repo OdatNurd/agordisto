@@ -25,6 +25,7 @@ import { yaml } from '@codemirror/lang-yaml';
 import { json5 } from 'codemirror-json5';
 import { search, searchKeymap } from '@codemirror/search';
 import { dotenv } from './dotenv-mode.js';
+import { ini } from './ini-mode.js';
 
 
 /******************************************************************************/
@@ -36,6 +37,7 @@ const LANGUAGES = {
   yaml: yaml(),
   json5: json5(),
   dotenv: dotenv(),
+  ini: ini(),
 };
 
 /* Return a supported language name, falling back to json5. */
@@ -73,6 +75,11 @@ const highlightStyle = HighlightStyle.define([
   {
     tag: [tags.propertyName, tags.attributeName, tags.labelName, tags.definition(tags.propertyName)],
     color: 'var(--wa-color-brand-on-quiet)',
+  },
+  {
+    tag: [tags.heading],
+    color: 'var(--wa-color-brand-on-quiet)',
+    fontWeight: 'var(--wa-font-weight-bold)',
   },
   {
     tag: [tags.variableName, tags.definition(tags.variableName), tags.function(tags.variableName)],

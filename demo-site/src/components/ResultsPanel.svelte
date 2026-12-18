@@ -133,6 +133,7 @@
       Fields
       <wa-badge class="tab-count" variant="neutral" appearance="outlined" pill>{result?.ok === true ? result.fields.length : 0}</wa-badge>
     </wa-tab>
+    <wa-tab slot="nav" panel="sampleConfig">sampleConfig()</wa-tab>
     <wa-tab slot="nav" panel="dump">dump()</wa-tab>
     <wa-tab slot="nav" panel="describe">describe()</wa-tab>
     <wa-tab slot="nav" panel="console">Console</wa-tab>
@@ -155,6 +156,26 @@
               <FieldRow {field} />
             {/each}
           </div>
+        {/if}
+      </div>
+    </wa-tab-panel>
+
+    <wa-tab-panel name="sampleConfig">
+      <div class="tab-pane tab-scroll">
+        {#if result !== null && result.sampleConfig !== null && result.sampleConfig !== undefined}
+          <wa-code-highlighter
+            class="json-output"
+            language="json"
+            label="sampleConfig() output"
+            wrap
+            code={formatJson(result.sampleConfig)}
+          ></wa-code-highlighter>
+        {:else if schemaError !== null}
+          <div class="empty-state">Fix the schema to see its sample configuration.</div>
+        {:else if result === null}
+          <div class="empty-state">Loading the library and reading the schema defaults…</div>
+        {:else}
+          <div class="empty-state">No sample configuration is available.</div>
         {/if}
       </div>
     </wa-tab-panel>

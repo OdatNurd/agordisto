@@ -213,7 +213,7 @@
     {#if entries.length === 0 && pending === false}
       <p class="console-empty">
         {ready === true
-          ? 'Results appear here. Press Enter in the field below.'
+          ? 'Results appear here. Run commands in the field below.'
           : 'Fix the schema or load errors to enable the console.'}
       </p>
     {:else}

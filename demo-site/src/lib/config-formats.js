@@ -1,11 +1,14 @@
 /******************************************************************************/
 
 
-/* The list of configuratin files that we can populatw by default. */
+/* The configuration file formats that the demo can name. YAML, JSON and JSON5
+ * have built-in parsers; INI is here for the custom parser sample. The editor
+ * language picks the syntax highlighting in the config file editor. */
 export const FORMATS = {
-  yaml: { label: 'YAML (.yaml)', filename: 'config.yaml' },
-  json: { label: 'JSON (.json)', filename: 'config.json' },
-  json5: { label: 'JSON5 (.json5)', filename: 'config.json5' },
+  yaml: { label: 'YAML (.yaml)', filename: 'config.yaml', editorLanguage: 'yaml' },
+  json: { label: 'JSON (.json)', filename: 'config.json', editorLanguage: 'json5' },
+  json5: { label: 'JSON5 (.json5)', filename: 'config.json5', editorLanguage: 'json5' },
+  ini: { label: 'INI (.ini)', filename: 'config.ini', editorLanguage: 'ini', parserExtension: '.ini' },
 };
 
 /* The default configuration type. */

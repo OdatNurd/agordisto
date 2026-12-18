@@ -165,6 +165,8 @@ async function evaluateInputs(request) {
         dump: null,
         describe: [],
         defaults: [],
+        sampleConfig: null,
+        parsers: engine.schemaParsers(nextConfig),
       },
     });
   }

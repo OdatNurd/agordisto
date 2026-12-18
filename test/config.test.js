@@ -1374,6 +1374,104 @@ aegis.test`Schema Defaults`(() => {
 /******************************************************************************/
 
 
+/* sampleConfig() builds a nested object from static schema defaults. */
+aegis.test`Sample Config`(() => {
+  let dynamicCalls = 0;
+
+  const config = defineConfig({
+    app: {
+      name: { type: 'string', default: 'demo' },
+      port: { type: 'port', default: 3000 },
+    },
+    secret: { type: 'string', sensitive: true, default: 'hunter2' },
+    secretZero: { type: 'integer', sensitive: true, default: 0 },
+    emptySecret: { type: 'string', sensitive: true, default: '' },
+    nullSecret: { type: 'string', sensitive: true, nullable: true, default: null },
+    list: { type: 'array', items: 'string', default: ['a'] },
+    meta: { type: '*', default: { inner: { value: 1 } } },
+    home: { type: 'url', default: new URL('https://example.com/path') },
+    nullable: { type: 'string', nullable: true, default: null },
+    none: { type: 'string', required: false },
+    dynamic: {
+      type: 'string',
+      default: () => {
+        dynamicCalls += 1;
+        return 'built';
+      },
+    },
+    runtime: {
+      type: 'string',
+      runtime: true,
+      default: () => 'from context',
+    },
+    hidden: {
+      computed: { type: 'string', default: () => 'built' },
+      runtime: { type: 'string', runtime: true, default: () => 'from context' },
+      missing: { type: 'string', required: false },
+    },
+  });
+
+  const sample = config.sampleConfig();
+
+  // Static defaults keep their nesting, order and values.
+  $.check`sampleConfig returns nested static defaults`(
+    $.deepEquals(sample, {
+      app: { name: 'demo', port: 3000 },
+      secret: '[REDACTED]',
+      secretZero: '[REDACTED]',
+      emptySecret: '',
+      nullSecret: null,
+      list: ['a'],
+      meta: { inner: { value: 1 } },
+      home: 'https://example.com/path',
+      nullable: null,
+    })
+  );
+
+  // Fields without a static value are left out, and dynamic defaults do not run.
+  $.check`sampleConfig skips dynamic and runtime fields`(
+    $.eq(dynamicCalls, 0),
+    $.eq(Object.hasOwn(sample, 'dynamic'), false),
+    $.eq(Object.hasOwn(sample, 'runtime'), false),
+    $.eq(Object.hasOwn(sample, 'none'), false),
+    $.eq(Object.hasOwn(sample, 'hidden'), false)
+  );
+
+  // Changing the sample cannot change the schema.
+  sample.list.push('b');
+  sample.meta.inner.value = 99;
+
+  $.check`sampleConfig returns copies`(
+    $.deepEquals(config.sampleConfig().list, ['a']),
+    $.eq(config.sampleConfig().meta.inner.value, 1)
+  );
+
+  // Loaded values and set() overrides do not change the schema sample.
+  const loaded = defineConfig({
+    value: { type: 'string', default: 'schema', env: 'SAMPLE_VALUE' },
+  }).load(isolatedOptions({ env: { SAMPLE_VALUE: 'env' } }));
+  loaded.set('value', 'set');
+
+  $.check`sampleConfig ignores loaded and set values`(
+    $.deepEquals(loaded.sampleConfig(), { value: 'schema' }),
+    $.eq(loaded.get('value'), 'set')
+  );
+
+  // A custom redaction text applies here too.
+  const custom = defineConfig(
+    { secret: { type: 'string', sensitive: true, default: 'hunter2' } },
+    { redactionText: '***' }
+  );
+
+  $.check`sampleConfig uses the configured redaction text`(
+    $.deepEquals(custom.sampleConfig(), { secret: '***' })
+  );
+});
+
+
+/******************************************************************************/
+
+
 /* Built-in mutable defaults are copied as well. */
 aegis.test`Built-in Default Copies`(() => {
   const defaults = {

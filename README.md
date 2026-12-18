@@ -501,9 +501,14 @@ registerType('semverRange', {
 });
 ```
 
-- `coerce(value, context)` turns the incoming value into the runtime form. The
-  context has `fromString`, `field` and `types` (the registry, so an array type
-  can find its element type). Returning the value unchanged is fine.
+- `coerce(value, context)` turns the incoming value into the runtime form. It
+  runs for every layer. The context has `fromString`, `field` and `types` (the
+  registry, so an array type can find its element type). `fromString` is `true`
+  only when the value comes as text from the environment or the command line;
+  values from files, defaults, `values` and `set()` arrive with their parsed
+  types. Use `fromString` only for rules that apply to env or command line text.
+  A type with a text form, such as `duration` or a byte size, should parse a
+  string from every layer. Returning the value unchanged is fine.
 - `validate(value, context)` returns `true`, or a message that says what rule
   was broken. It may also throw; the thrown message is used.
 - Either function may be left out of the definition. A type with neither is
@@ -512,8 +517,8 @@ registerType('semverRange', {
   those bounds in `validate`. Without the flag, a field that sets `min` or `max`
   is rejected while the schema is defined. Only `string`, `number`, `integer`,
   `port` and `array` set it.
-- Built-in names cannot be replaced globally. Replacing them on one instance
-  is allowed.
+- Built-in names cannot be replaced globally. Replacing them on one instance is
+  allowed.
 
 A type can name the exact value that failed. Throw an error with a `value`
 property, and the report shows that value instead of the whole field value. The
@@ -1045,7 +1050,7 @@ The surfaces that redact a sensitive value:
 | `JSON.stringify(config)` | The redacted object, also when the config is nested in another object |
 | `toString()` / `String(config)` | Pretty printed redacted JSON |
 | `console.log(config)` / `util.inspect()` | The redacted object, even with `showHidden: true` |
-| `describe()` / `default(path)` | The redaction text in place of a sensitive field's static default |
+| `describe()` / `default(path)` / `sampleConfig()` | The redaction text in place of a sensitive field's static default |
 | `ConfigValidationError` | `invalid value (value redacted)` |
 | A missing required sensitive value | `required value is missing` |
 
@@ -1300,6 +1305,7 @@ The aggregated error described in [Errors](#errors).
 | `has(path)` | `true` when the path names a field or a group in the schema. |
 | `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `values`, `env:VAR`, `file:name`, `cli:--flag`, or `none` when an optional field has no layer or default. |
 | `default(path)` | The static default from the schema, or the redaction text for a sensitive field; `undefined` when there is none. Works before `load()`. |
+| `sampleConfig()` | A nested plain object of static schema defaults. Skips dynamic defaults, runtime fields and fields with no default; redacts sensitive defaults. Works before `load()`. |
 | `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. A runtime field is refused. |
 | `validate()` | Check the values that are currently resolved, including in-place changes. |
 | `dump(options?)` | A redacted plain object; optionally annotated with sources and docs. |
@@ -1344,11 +1350,13 @@ The aggregated error described in [Errors](#errors).
 }
 ```
 
-Use it to generate `--help` output or an example configuration file. A dynamic
-default has `dynamic: true` and `default: null`; the function itself is not
-exposed. A runtime field has `runtime: true`, and every other field has
-`runtime: false`. A field with a dynamic default reports `required` from the
-same rule that `load()` uses, because the default may produce nothing.
+Use it to generate `--help` output, or use `sampleConfig()` for a starter
+configuration object. A dynamic default has `dynamic: true` and `default: null`;
+the function itself is not exposed. A runtime field has `runtime: true`, and
+every other field has `runtime: false`.
+
+A field with a dynamic default reports `required` from the same rule that
+`load()` uses, because the default may produce nothing.
 
 `default(path)` returns the static default from the schema. It works before
 `load()`, because it reads the schema and nothing else. A dynamic default is a
@@ -1358,6 +1366,22 @@ function, so there is no value to return and the result is `undefined`; use
 A sensitive field gives the redaction text for a default that has a value, which
 is what `describe()` shows; `''` and `null` stay as they are. The result is a
 copy, so changing it does not change the schema.
+
+`sampleConfig()` returns a nested plain object that holds the static defaults
+from the schema. It works before `load()`, because it reads the schema and
+nothing else. A dynamic default, a runtime field, and a field with no default
+are left out.
+
+A group with no included fields is left out too. A sensitive default uses the
+redaction text, exactly as `describe()` and `default(path)` show it. Each value
+is a copy, and a URL default is a string, as in `describe()`.
+
+```js
+config.sampleConfig(); // { server: { port: 3000 }, apiKey: '[REDACTED]' }
+```
+
+Loaded values and `set()` overrides do not change the sample; it always comes
+from the schema defaults.
 
 `set()` validates immediately and throws a `ConfigValidationError` if the value
 is wrong. If the change breaks a dynamic default that depends on the field, the
