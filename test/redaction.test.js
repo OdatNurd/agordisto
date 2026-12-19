@@ -136,7 +136,7 @@ aegis.test`Serialization Surfaces`(() => {
 
 /* The text that replaces a value can be chosen for each config. */
 aegis.test`Custom Redaction Text`(() => {
-  const config = defineConfig(schema, { redactionText: '***' }).load(isolatedOptions({
+  const config = defineConfig({ redactionText: '***' }, schema).load(isolatedOptions({
     argv: [],
     env: { API_KEY: 'super-secret' },
   }));

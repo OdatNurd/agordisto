@@ -2,9 +2,9 @@ import path from 'node:path';
 
 import { aegis, $ } from '@axel669/aegis';
 
-import { ConfigValidationError, defineConfig, loadEnv } from '../lib/index.js';
+import { ConfigValidationError, defineConfig, infer, loadEnv } from '../lib/index.js';
 import { caught } from './aegis_setup.js';
-import { removeDir, tempDir, writeFile } from './helpers.js';
+import { isolatedOptions, removeDir, tempDir, writeFile } from './helpers.js';
 
 
 /******************************************************************************/
@@ -88,6 +88,16 @@ writeFile(dir, 'one.env', 'B=old\n');
 writeFile(dir, 'one-a.env', 'A=old\n');
 writeFile(dir, 'two.env', 'A=${B}\nB=new\n');
 writeFile(dir, 'literal.json5', "{ value: '${HOST}' }");
+writeFile(dir, 'naming.env', [
+  'SERVER_PORT=9999',
+  'APP_SERVER_PORT=4123',
+  'HOST=unprefixed-host',
+  'APP_HOST=from-dotenv-host',
+  'LOGGING_LEVEL=debug',
+  'APP_LOGGING_LEVEL=warn',
+  'APP_NAME=ignored-name',
+  '',
+].join('\n'));
 
 const longChain = Array.from({ length: 31 }, (_, index) =>
   index === 0 ? 'L0=end' : `L${index}=` + '${L' + (index - 1) + '}');
@@ -1294,6 +1304,134 @@ aegis.test`Expansion Boundaries`(() => {
     $.eq(bad.name, 'Error'),
     $.eq(bad.message, "env reference 'MISSING' in 'BAD' has no value"),
     $.deepEquals(env, { KEEP: 'yes' })
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* Inferred names and envPrefix use final names in every layer and report. */
+aegis.test`Env Naming`(() => {
+  const namingSchema = {
+    server: {
+      port: { type: 'port', env: infer, default: 3000 },
+      host: { type: 'string', env: 'HOST', default: 'localhost' },
+    },
+    logging: {
+      level: {
+        type: 'enum',
+        values: ['info', 'warn', 'debug'],
+        env: infer,
+        default: 'info',
+      },
+    },
+    name: { type: 'string', default: 'unbound' },
+  };
+
+  const fromEnv = defineConfig({ envPrefix: 'APP_' }, namingSchema).load({
+    envFiles: false,
+    env: {
+      SERVER_PORT: '9999',
+      APP_SERVER_PORT: '4123',
+      HOST: 'unprefixed-host',
+      APP_HOST: 'app-host',
+      APP_LOGGING_LEVEL: 'debug',
+      APP_NAME: 'ignored-name',
+    },
+    argv: [],
+  });
+
+  $.check`prefixed inferred and explicit names are read from env`(
+    $.eq(fromEnv.get('server.port'), 4123),
+    $.eq(fromEnv.source('server.port'), 'env:APP_SERVER_PORT'),
+    $.eq(fromEnv.get('server.host'), 'app-host'),
+    $.eq(fromEnv.source('server.host'), 'env:APP_HOST'),
+    $.eq(fromEnv.get('logging.level'), 'debug'),
+    $.eq(fromEnv.source('logging.level'), 'env:APP_LOGGING_LEVEL'),
+    $.eq(fromEnv.get('name'), 'unbound'),
+    $.eq(fromEnv.source('name'), 'default')
+  );
+
+  const envOf = fieldPath => fromEnv.describe().find(field => field.path === fieldPath).env;
+
+  $.check`describe reports the final env names`(
+    $.eq(envOf('server.port'), 'APP_SERVER_PORT'),
+    $.eq(envOf('server.host'), 'APP_HOST'),
+    $.eq(envOf('logging.level'), 'APP_LOGGING_LEVEL'),
+    $.eq(envOf('name'), null)
+  );
+
+  // A prefix does not create a binding, and unprefixed names are not read.
+  const unprefixed = defineConfig({ envPrefix: 'APP_' }, namingSchema).load({
+    envFiles: false,
+    env: {
+      SERVER_PORT: '9999',
+      HOST: 'unprefixed-host',
+      LOGGING_LEVEL: 'debug',
+    },
+    argv: [],
+  });
+
+  $.check`unprefixed names stay unread when envPrefix is set`(
+    $.eq(unprefixed.get('server.port'), 3000),
+    $.eq(unprefixed.source('server.port'), 'default'),
+    $.eq(unprefixed.get('server.host'), 'localhost'),
+    $.eq(unprefixed.source('server.host'), 'default'),
+    $.eq(unprefixed.get('logging.level'), 'info'),
+    $.eq(unprefixed.source('logging.level'), 'default')
+  );
+
+  // The .env file uses the same final names as the environment object.
+  const fromFile = defineConfig({ envPrefix: 'APP_' }, namingSchema).load({
+    cwd: dir,
+    envFiles: 'naming.env',
+    env: {},
+    argv: [],
+  });
+
+  $.check`.env files use the final prefixed names`(
+    $.eq(fromFile.get('server.port'), 4123),
+    $.eq(fromFile.source('server.port'), 'env:APP_SERVER_PORT'),
+    $.eq(fromFile.get('server.host'), 'from-dotenv-host'),
+    $.eq(fromFile.source('server.host'), 'env:APP_HOST'),
+    $.eq(fromFile.get('logging.level'), 'warn'),
+    $.eq(fromFile.source('logging.level'), 'env:APP_LOGGING_LEVEL'),
+    $.eq(fromFile.get('name'), 'unbound'),
+    $.eq(fromFile.source('name'), 'default')
+  );
+
+  // Missing and invalid reports name the final env variable.
+  const missing = caught(() => defineConfig(
+    { envPrefix: 'APP_' },
+    { service: { port: { type: 'port', env: infer } } }
+  ).load(isolatedOptions()));
+
+  $.check`a missing error names the prefixed inferred env variable`(
+    $.instanceof(missing, ConfigValidationError),
+    $.eq(missing.errors[0].path, 'service.port'),
+    $.eq(missing.errors[0].source, 'env:APP_SERVICE_PORT'),
+    $.eq(missing.errors[0].code, 'missing')
+  );
+
+  const invalid = caught(() => defineConfig(
+    { envPrefix: 'APP_' },
+    { port: { type: 'port', env: infer } }
+  ).load(isolatedOptions({ env: { APP_PORT: '99999' } })));
+
+  $.check`an invalid error names the prefixed inferred env variable`(
+    $.instanceof(invalid, ConfigValidationError),
+    $.eq(invalid.errors[0].path, 'port'),
+    $.eq(invalid.errors[0].source, 'env:APP_PORT'),
+    $.eq(invalid.errors[0].code, 'invalid')
+  );
+
+  // envPrefix belongs to defineConfig(), not load().
+  $.check`load rejects envPrefix as an unknown option`(
+    $.throwsMessage(
+      () => defineConfig({ envPrefix: 'APP_' }, namingSchema).load(isolatedOptions({ envPrefix: 'OTHER_' })),
+      "unknown load option 'envPrefix'"
+    )
   );
 });
 

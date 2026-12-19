@@ -237,7 +237,7 @@ aegis.test`Byte Order Mark`(() => {
     return { name: text.split('=')[1].trim() };
   };
 
-  const config = defineConfig(schema, { parsers: { '.bomtext': observer } });
+  const config = defineConfig({ parsers: { '.bomtext': observer } }, schema);
   config.load(isolatedOptions({
     cwd: dir,
     files: ['value.bomtext', 'mid-bom.bomtext'],
@@ -390,7 +390,7 @@ aegis.test`Custom Parsers`(() => {
   );
 
   const iniName = (() => {
-    const config = defineConfig(schema, { parsers: { '.ini': parseKeyValue } });
+    const config = defineConfig({ parsers: { '.ini': parseKeyValue } }, schema);
     config.load(isolatedOptions({ files: ['value.ini'], cwd: dir }));
     return config.get('name');
   })();
@@ -484,7 +484,7 @@ aegis.test`Parse Errors`(() => {
   );
 
   // Detail mode shows the message from the parser, for debugging.
-  const detail = validationError(caught(() => defineConfig(schema, { parseErrors: 'detail' })
+  const detail = validationError(caught(() => defineConfig({ parseErrors: 'detail' }, schema)
     .load(isolatedOptions({ cwd: dir, files: ['value.explode'] }))));
 
   $.check`detail mode shows the parser message`(
@@ -492,7 +492,7 @@ aegis.test`Parse Errors`(() => {
   );
 
   // A built-in parser keeps its own message for that mode too.
-  const detailYaml = validationError(caught(() => defineConfig(schema, { parseErrors: 'detail' })
+  const detailYaml = validationError(caught(() => defineConfig({ parseErrors: 'detail' }, schema)
     .load(isolatedOptions({ cwd: dir, files: ['secret.yaml'] }))));
 
   $.check`detail mode shows the built-in parser message`(
@@ -501,7 +501,7 @@ aegis.test`Parse Errors`(() => {
   );
 
   // A multi-line detail message still takes one line in the report.
-  const detailMultiline = validationError(caught(() => defineConfig(schema, { parseErrors: 'detail' })
+  const detailMultiline = validationError(caught(() => defineConfig({ parseErrors: 'detail' }, schema)
     .load(isolatedOptions({ cwd: dir, files: ['multiline.yaml'] }))));
 
   $.check`a multi-line parser detail message is collapsed in the report`(
@@ -515,7 +515,7 @@ aegis.test`Parse Errors`(() => {
   // Any other mode is refused.
   $.check`an unknown parse error mode is refused`(
     $.throwsMessage(
-      () => defineConfig(schema, { parseErrors: 'loud' }),
+      () => defineConfig({ parseErrors: 'loud' }, schema),
       'parseErrors must be one of: safe, detail'
     )
   );

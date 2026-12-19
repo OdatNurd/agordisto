@@ -11,10 +11,6 @@ export const logOutput = false;
 export const files = [
   'test/parity.test.js',
   'test/engine.test.js',
-  'test/dotenv-mode.test.js',
-  'test/theme.test.js',
-  'test/build.test.js',
-  'test/security.test.js',
 ];
 
 

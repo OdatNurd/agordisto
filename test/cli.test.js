@@ -59,9 +59,9 @@ aegis.test`Reading Values`(() => {
 
   // A custom type name can coincide with an Object.prototype key.
   const custom = defineConfig({
-    value: { type: 'toString', arg: 'value' },
-  }, {
     types: { toString: { coerce: value => `<${value}>` } },
+  }, {
+    value: { type: 'toString', arg: 'value' },
   }).load(isolatedOptions({ argv: ['--value', 'ok'] }));
 
   $.check`a custom type name works as an option`(

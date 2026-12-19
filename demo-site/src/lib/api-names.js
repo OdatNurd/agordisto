@@ -3,6 +3,7 @@
 
 export const SCHEMA_GLOBAL_NAMES = [
   'defineConfig',
+  'infer',
   'registerType',
   'registerParser',
   'loadEnv',

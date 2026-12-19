@@ -1338,8 +1338,8 @@ aegis.test`Schema Defaults`(() => {
     $.eq(config.default('secretDynamic'), undefined),
     $.eq(
       defineConfig(
-        { secret: { type: 'string', sensitive: true, default: 'hunter2' } },
-        { redactionText: '***' }
+        { redactionText: '***' },
+        { secret: { type: 'string', sensitive: true, default: 'hunter2' } }
       ).default('secret'),
       '***'
     )
@@ -1459,8 +1459,8 @@ aegis.test`Sample Config`(() => {
 
   // A custom redaction text applies here too.
   const custom = defineConfig(
-    { secret: { type: 'string', sensitive: true, default: 'hunter2' } },
-    { redactionText: '***' }
+    { redactionText: '***' },
+    { secret: { type: 'string', sensitive: true, default: 'hunter2' } }
   );
 
   $.check`sampleConfig uses the configured redaction text`(

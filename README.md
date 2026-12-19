@@ -211,7 +211,7 @@ immediately.
 | `required` | boolean | Whether a value must be present. See below. |
 | `nullable` | boolean | Allows `null` as a value. An empty environment value becomes `null`. |
 | `runtime` | boolean | The value comes only from a function `default`, normally from the load context. No `env`, `arg` or `short`. See below. |
-| `env` | string | Environment variable name for this field. No whitespace or `=`. |
+| `env` | string or `infer` | Environment variable name for this field, or `infer` to derive it from the field path. No whitespace or `=`. See [Environment variable names](#environment-variable-names). |
 | `arg` | string | Long command line option, without the leading dashes. |
 | `short` | string | One-letter command line alias. Requires `arg`. |
 | `sensitive` | boolean | Redacts the value on every output surface. |
@@ -679,8 +679,8 @@ The report ends with this line:
 ```
 
 The reason that is passed to `parserError()` is shown as it is, so it must not
-contain text from the file. Add `parseErrors: 'detail'` to `defineConfig()` to
-see the original message, which can hold text from the file.
+contain text from the file. Set `parseErrors: 'detail'` in the `defineConfig()`
+options to see the original message, which can hold text from the file.
 
 A built-in format fails the same way: the report says `syntax error` and gives
 the place that the parser found. A parser that wraps another library can set
@@ -795,6 +795,60 @@ one.
 Other options: `cwd` (the base for relative filenames), `env` (the target
 plain object, or `process.env` by default) and `expandEnv` (expand variable
 references in file values; off by default).
+
+
+### Environment variable names
+
+A field reads an environment variable only when it has an `env` wiring. The name
+is either written as a string, or derived from the field path with the exported
+`infer` sentinel:
+
+```js
+import { defineConfig, infer } from '@odatnurd/agordisto';
+
+const config = defineConfig(
+  { envPrefix: 'MYAPP_' },
+  {
+    server: {
+      port: { type: 'port', env: infer, default: 3000 },  // MYAPP_SERVER_PORT
+    },
+    api: {
+      key: { type: 'string', env: 'API_KEY', sensitive: true }, // MYAPP_API_KEY
+    },
+    name: { type: 'string', default: 'demo' },             // no env binding
+  },
+);
+```
+
+The rules:
+
+- A string `env` name is used exactly as written, including case.
+- `env: infer` makes the name from the field path: each dot becomes `_`, and the
+  result is uppercased. `port` becomes `PORT` and `server.port` becomes
+  `SERVER_PORT`.
+- Moving or renaming a field changes its inferred env name. Use an explicit
+  string when the variable name must stay the same when the field moves.
+- `envPrefix` adds its text to the front of every env name in the schema, both
+  explicit and inferred. It is used exactly as given; no `_` is added. A field
+  with no `env` stays unbound, and the prefix never creates a binding.
+- Prefixing happens after inference, so with `envPrefix: 'MYAPP_'` the inferred
+  `server.port` reads `MYAPP_SERVER_PORT`, and the explicit `API_KEY` reads
+  `MYAPP_API_KEY`. The unprefixed names are not read.
+- Two fields that end up with the same env name are an error when the config is
+  defined. The error names the final prefixed variable.
+- Runtime fields cannot have `env`, including `infer`.
+- There is no feature switch or warning. The sentinel in the field is the
+  request to infer.
+
+The exported `infer` is `Symbol.for('@odatnurd/agordisto.inferEnvVar')`. Symbol
+registry lookup returns the same symbol in every copy of the library in one
+process, so a schema built with one copy works with a config built by another.
+Always use the exported `infer` (or the same `Symbol.for()` key); a local
+`Symbol(...)` with the same text is a different symbol and is rejected.
+
+The final env names are used everywhere: in the environment object, in `.env`
+files and in `describe()`, `source()`, load errors and reports. `loadEnv()` is
+unchanged.
 
 
 ### Variable references
@@ -1086,12 +1140,12 @@ belongs to the file and not to a field. A parser that throws `parserError()`
 must keep file text out of the reason, because that reason is shown as it is;
 see [Custom file parsers](#custom-file-parsers).
 
-`parseErrors: 'detail'` in `defineConfig()` shows the raw message from the
-parser, for debugging. That text can hold the line that failed, so do not use it
-where a secret may be in a file.
+`parseErrors: 'detail'` in the `defineConfig()` options shows the raw message
+from the parser, for debugging. That text can hold the line that failed, so do
+not use it where a secret may be in a file.
 
 `[REDACTED]` is the default text.
-`defineConfig(schema, { redactionText: '***' })` changes it, and an empty text
+`defineConfig({ redactionText: '***' }, schema)` changes it, and an empty text
 is refused. The flag is set on a field; there is no group flag.
 
 `dump()` takes two options for diagnostics and generated help:
@@ -1159,6 +1213,7 @@ The supported surface of the package is:
 ```js
 import {
   defineConfig,
+  infer,
   loadEnv,
   getOsConfigDir,
   formatDuration,
@@ -1175,13 +1230,22 @@ may change between releases.
 ---
 
 ```javascript
-export function defineConfig(schema, options = {}) {}
+export function defineConfig(schema) {}
+export function defineConfig(options, schema) {}
 ```
 
-Create a `Config` instance. No filesystem or environment work is done here.
+Create a `Config` instance. No filesystem or environment work is done here. With
+one argument, that argument is the schema. With two arguments, the options
+object comes first and the schema second, so options stay visible at the top of
+a long schema: `defineConfig({ envPrefix: 'MYAPP_' }, schema)`. In 0.2.0 the
+options object moved before the schema in the two-argument form; the
+one-argument form is unchanged.
 
 Options:
 
+- `envPrefix` — text added to the front of every env name in the schema, as
+  given. It must be a non-empty string without whitespace or `=`. See
+  [Environment variable names](#environment-variable-names).
 - `types` — extra or replacement types for this instance, keyed by name.
 - `parsers` — extra or replacement parsers for this instance, keyed by
   extension.
@@ -1190,6 +1254,17 @@ Options:
 - `parseErrors` — `'safe'` or `'detail'`. The default `'safe'` reports a parse
   error with the position only. `'detail'` adds the parser's own message, which
   can contain text from the file.
+
+---
+
+```javascript
+export const infer = Symbol.for('@odatnurd/agordisto.inferEnvVar');
+```
+
+Use `env: infer` on a field to derive its environment variable name from the
+field path. The symbol is shared through the global symbol registry, so separate
+copies of the library agree on it. See [Environment variable
+names](#environment-variable-names).
 
 ---
 

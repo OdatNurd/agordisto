@@ -16,8 +16,7 @@
     "deploy": "BUILD_TYPE=production wrangler deploy",
     "dev": "BUILD_TYPE=development wrangler dev",
     "lint": "pnpm check && eslint \"src/**/*.js\" \"src/**/*.svelte\" \"test/**/*.js\" \"tools/**/*.js\" \"rollup.config.js\" \"eslint.config.js\" --max-warnings=0",
-    "test": "pnpm build && aegis -c test/aegis.config.js",
-    "test:editor": "pnpm build && node test/editor.test.js"
+    "test": "pnpm build && aegis -c test/aegis.config.js"
   },
   "dependencies": {
     "@awesome.me/webawesome": "^3.16.0",

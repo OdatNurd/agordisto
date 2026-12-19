@@ -2,7 +2,7 @@ import { inspect } from 'node:util';
 
 import { aegis, $ } from '@axel669/aegis';
 
-import { defineConfig } from '../lib/index.js';
+import { defineConfig, infer } from '../lib/index.js';
 import { caught } from './aegis_setup.js';
 import { isolatedOptions } from './helpers.js';
 
@@ -651,8 +651,8 @@ aegis.test`Access Before Load`(() => {
 /* Options given to defineConfig for one config. */
 aegis.test`Instance Options`(() => {
   const config = defineConfig(
-    { value: { type: 'upper', default: 'abc' } },
-    { types: { upper: { coerce: value => value.toUpperCase() } } }
+    { types: { upper: { coerce: value => value.toUpperCase() } } },
+    { value: { type: 'upper', default: 'abc' } }
   );
 
   config.load(isolatedOptions());
@@ -662,30 +662,195 @@ aegis.test`Instance Options`(() => {
     $.eq(config.get('value'), 'ABC')
   );
 
+  // The two-argument form is options first and schema second.
+  $.check`config options come before the schema`(
+    $.throwsMessage(
+      () => defineConfig(
+        { value: { type: 'string', default: 'x' } },
+        { redactionText: '***' }
+      ),
+      "unknown config option 'value'"
+    )
+  );
+
   // A misspelled option is named, and the options object must be plain.
   $.check`unknown config options are rejected`(
     $.throwsMessage(
-      () => defineConfig({}, { nope: true }),
+      () => defineConfig({ nope: true }, {}),
       "unknown config option 'nope'"
     ),
-    $.throwsMessage(() => defineConfig({}, new Map()), 'config options must be an object'),
-    $.throwsMessage(() => defineConfig({}, new Set()), 'config options must be an object'),
+    $.throwsMessage(() => defineConfig(new Map(), {}), 'config options must be an object'),
+    $.throwsMessage(() => defineConfig(new Set(), {}), 'config options must be an object'),
     $.throwsMessage(
-      () => defineConfig({}, new (class Options {})()),
+      () => defineConfig(new (class Options {})(), {}),
       'config options must be an object'
     )
   );
 
   // An empty or non-string redaction text fails.
   $.check`the redaction text must be usable`(
-    $.throwsMessage(() => defineConfig({}, { redactionText: '' }), 'redactionText must be a non-empty string'),
-    $.throwsMessage(() => defineConfig({}, { redactionText: 3 }), 'redactionText must be a non-empty string')
+    $.throwsMessage(() => defineConfig({ redactionText: '' }, {}), 'redactionText must be a non-empty string'),
+    $.throwsMessage(() => defineConfig({ redactionText: 3 }, {}), 'redactionText must be a non-empty string')
   );
 
   // An array in place of an object fails.
   $.check`instance types must be an object`(
-    $.throwsMessage(() => defineConfig({}, { types: [] }), 'types must be an object'),
-    $.throwsMessage(() => defineConfig({}, { parsers: [] }), 'parsers must be an object')
+    $.throwsMessage(() => defineConfig({ types: [] }, {}), 'types must be an object'),
+    $.throwsMessage(() => defineConfig({ parsers: [] }, {}), 'parsers must be an object')
+  );
+});
+
+
+/******************************************************************************/
+
+
+/* Environment names, inference and the instance prefix. */
+aegis.test`Environment Naming`(() => {
+  const inferred = defineConfig({
+    port: { type: 'port', env: infer },
+    server: {
+      port: { type: 'port', env: infer },
+      host: { type: 'string', env: 'HOST' },
+    },
+    plain: { type: 'string' },
+  });
+
+  const envOf = (config, path) => config.describe().find(field => field.path === path).env;
+
+  $.check`the infer sentinel derives names from field paths`(
+    $.eq(envOf(inferred, 'port'), 'PORT'),
+    $.eq(envOf(inferred, 'server.port'), 'SERVER_PORT'),
+    $.eq(envOf(inferred, 'server.host'), 'HOST'),
+    $.eq(envOf(inferred, 'plain'), null)
+  );
+
+  // The sentinel is the shared registry symbol so separate library copies agree.
+  $.check`infer is the shared symbol`(
+    $.eq(infer, Symbol.for('@odatnurd/agordisto.inferEnvVar')),
+    $.eq(typeof infer, 'symbol'),
+    $.eq(
+      envOf(defineConfig({ a: { type: 'string', env: Symbol.for('@odatnurd/agordisto.inferEnvVar') } }), 'a'),
+      'A'
+    )
+  );
+
+  // A local symbol with the same text is not the sentinel.
+  $.check`only the shared infer symbol is accepted`(
+    $.eq(
+      schemaError({ a: { type: 'string', env: Symbol('@odatnurd/agordisto.inferEnvVar') } }),
+      "invalid schema: 'a' has an invalid env name"
+    ),
+    $.eq(
+      schemaError({ a: { type: 'string', env: Symbol() } }),
+      "invalid schema: 'a' has an invalid env name"
+    )
+  );
+
+  // Runtime fields still have no env wiring.
+  $.check`runtime fields reject infer`(
+    $.eq(
+      schemaError({ a: { type: 'string', runtime: true, env: infer, default: () => 'x' } }),
+      "invalid schema: 'a' is a runtime field and must not have an env name"
+    )
+  );
+
+  // Prefix applies to explicit and inferred names as given, with no separator.
+  const prefixed = defineConfig(
+    { envPrefix: 'APP_' },
+    {
+      port: { type: 'port', env: infer },
+      service: {
+        name: { type: 'string', env: 'NAME' },
+        plain: { type: 'string' },
+      },
+    }
+  );
+
+  $.check`envPrefix is prepended to every env name`(
+    $.eq(envOf(prefixed, 'port'), 'APP_PORT'),
+    $.eq(envOf(prefixed, 'service.name'), 'APP_NAME'),
+    $.eq(envOf(prefixed, 'service.plain'), null)
+  );
+
+  const exact = defineConfig({ envPrefix: 'app' }, { value: { type: 'string', env: 'VALUE' } });
+  const exactInferred = defineConfig(
+    { envPrefix: 'app' },
+    { server: { port: { type: 'port', env: infer } } }
+  );
+  $.check`envPrefix is attached exactly as given`(
+    $.eq(envOf(exact, 'value'), 'appVALUE'),
+    $.eq(envOf(exactInferred, 'server.port'), 'appSERVER_PORT')
+  );
+
+  // Validation for the option.
+  $.check`envPrefix must be a usable string`(
+    $.throwsMessage(
+      () => defineConfig({ envPrefix: '' }, {}),
+      "envPrefix must be a non-empty string without whitespace or '='"
+    ),
+    $.throwsMessage(
+      () => defineConfig({ envPrefix: 'APP ' }, {}),
+      "envPrefix must be a non-empty string without whitespace or '='"
+    ),
+    $.throwsMessage(
+      () => defineConfig({ envPrefix: 'APP=1' }, {}),
+      "envPrefix must be a non-empty string without whitespace or '='"
+    ),
+    $.throwsMessage(
+      () => defineConfig({ envPrefix: 3 }, {}),
+      "envPrefix must be a non-empty string without whitespace or '='"
+    )
+  );
+
+  // Collisions are checked on final names after prefixing.
+  $.check`env collisions use inferred and prefixed names`(
+    $.eq(
+      schemaError({
+        port: { type: 'port', env: infer },
+        other: { type: 'port', env: 'PORT' },
+      }),
+      "invalid schema: the env name 'PORT' is used by both 'port' and 'other'"
+    ),
+    $.eq(
+      schemaError({
+        foo: { bar: { type: 'string', env: infer } },
+        foo_bar: { type: 'string', env: infer },
+      }),
+      "invalid schema: the env name 'FOO_BAR' is used by both 'foo.bar' and 'foo_bar'"
+    ),
+    $.throwsMessage(
+      () => defineConfig(
+        { envPrefix: 'APP_' },
+        {
+          port: { type: 'port', env: infer },
+          other: { type: 'port', env: 'PORT' },
+        }
+      ),
+      "invalid schema: the env name 'APP_PORT' is used by both 'port' and 'other'"
+    )
+  );
+
+  // The caller's schema is not changed, even when inference or a prefix fills
+  // in the name.
+  const schema = {
+    server: {
+      port: { type: 'port', env: infer },
+      host: { type: 'string', env: 'HOST' },
+    },
+    plain: { type: 'string' },
+  };
+  const options = { envPrefix: 'APP_' };
+  defineConfig(options, schema);
+  const second = defineConfig({ envPrefix: 'OTHER_' }, schema);
+
+  $.check`defining a config does not change the schema or options`(
+    $.eq(schema.server.port.env, infer),
+    $.eq(schema.server.host.env, 'HOST'),
+    $.eq(Object.hasOwn(schema.plain, 'env'), false),
+    $.eq(options.envPrefix, 'APP_'),
+    $.deepEquals(Object.keys(options), ['envPrefix']),
+    $.eq(envOf(second, 'server.port'), 'OTHER_SERVER_PORT'),
+    $.eq(envOf(second, 'server.host'), 'OTHER_HOST')
   );
 });
 

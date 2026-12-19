@@ -1,5 +1,6 @@
 import {
   defineConfig,
+  infer,
   loadEnv,
   getOsConfigDir,
   formatDuration,
@@ -21,6 +22,7 @@ import { setFiles } from './shims/fs.js';
 /* Library helpers exposed to the schema editor and the console. */
 export const library = {
   defineConfig,
+  infer,
   loadEnv,
   getOsConfigDir,
   formatDuration,
@@ -107,6 +109,17 @@ function parserExtensionKey(value) {
 }
 
 
+/* True when a value is a plain options object that can be copied and merged. */
+function isPlainOptions(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) === true) {
+    return false;
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+
 /******************************************************************************/
 
 
@@ -148,12 +161,19 @@ function createSchemaGlobals() {
   };
 
   // Add this evaluation's local types and parsers to defineConfig() options.
-  const localDefineConfig = (schema, options) => {
-    if (options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options) === true)) {
-      return defineConfig(schema, options);
+  // The library's signature has the schema alone as one argument, and options
+  // first when a second argument is given.
+  function localDefineConfig(options, schema) {
+    if (arguments.length < 2) {
+      schema = options;
+      options = {};
     }
 
-    const next = { ...(options ?? {}) };
+    if (isPlainOptions(options) === false) {
+      return defineConfig(options, schema);
+    }
+
+    const next = { ...options };
     if (Object.keys(localTypes).length > 0) {
       next.types = { ...localTypes, ...(next.types ?? {}) };
     }
@@ -162,13 +182,13 @@ function createSchemaGlobals() {
       next.parsers = { ...localParsers, ...(next.parsers ?? {}) };
     }
 
-    const config = defineConfig(schema, next);
+    const config = defineConfig(next, schema);
     const extensions = Object.keys(next.parsers ?? {})
       .map(parserExtensionKey)
       .filter(extension => extension !== null);
     SCHEMA_PARSERS.set(config, [...new Set(extensions)]);
     return config;
-  };
+  }
 
   // Give loadEnv() the virtual /app folder and an empty environment by default.
   const localLoadEnv = (files = '.env', options) => {
@@ -181,6 +201,7 @@ function createSchemaGlobals() {
 
   const implementations = {
     defineConfig: localDefineConfig,
+    infer,
     registerType: localRegisterType,
     registerParser: localRegisterParser,
     loadEnv: localLoadEnv,

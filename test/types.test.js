@@ -789,8 +789,8 @@ aegis.test`Custom Types`(() => {
     $.eq(
       (() => {
         const config = defineConfig(
-          { value: { type: 'half', default: 4 } },
-          { types: { half: { coerce: source => source / 2 } } }
+          { types: { half: { coerce: source => source / 2 } } },
+          { value: { type: 'half', default: 4 } }
         );
 
         config.load(isolatedOptions());
@@ -833,8 +833,8 @@ aegis.test`Custom Types`(() => {
   };
 
   const bounded = defineConfig(
-    { value: { type: 'sized', min: 3, max: 4, default: 'abc' } },
-    { types: { sized } }
+    { types: { sized } },
+    { value: { type: 'sized', min: 3, max: 4, default: 'abc' } }
   ).load(isolatedOptions());
 
   $.check`a custom type can accept and enforce bounds`(
@@ -845,8 +845,8 @@ aegis.test`Custom Types`(() => {
     ),
     $.throwsMessage(
       () => defineConfig(
-        { value: { type: 'plain', min: 1 } },
-        { types: { plain: {} } }
+        { types: { plain: {} } },
+        { value: { type: 'plain', min: 1 } }
       ),
       "invalid schema: 'value' has min or max but the 'plain' type does not accept bounds"
     )
@@ -953,8 +953,8 @@ aegis.test`A Throwing Type`(() => {
   };
 
   const top = caught(() => defineConfig(
-    { value: { type: 'pick', default: 'x' } },
-    { types: { pick: throwing } }
+    { types: { pick: throwing } },
+    { value: { type: 'pick', default: 'x' } }
   ).load(isolatedOptions()));
 
   // A thrown error becomes an error entry for the field.
@@ -965,8 +965,8 @@ aegis.test`A Throwing Type`(() => {
   );
 
   const item = caught(() => defineConfig(
-    { list: { type: 'array', items: 'pick', default: ['x'] } },
-    { types: { pick: throwing } }
+    { types: { pick: throwing } },
+    { list: { type: 'array', items: 'pick', default: ['x'] } }
   ).load(isolatedOptions()));
 
   // The index of the item is in the message.
@@ -976,8 +976,8 @@ aegis.test`A Throwing Type`(() => {
   );
 
   const secret = caught(() => defineConfig(
-    { value: { type: 'pick', default: 'hunter2', sensitive: true } },
-    { types: { pick: throwing } }
+    { types: { pick: throwing } },
+    { value: { type: 'pick', default: 'hunter2', sensitive: true } }
   ).load(isolatedOptions()));
 
   // A sensitive field hides the thrown message.
@@ -998,8 +998,8 @@ aegis.test`A Throwing Type`(() => {
   };
 
   const config = defineConfig(
-    { value: { type: 'pick', default: 'x' } },
-    { types: { pick: later } }
+    { types: { pick: later } },
+    { value: { type: 'pick', default: 'x' } }
   ).load(isolatedOptions());
 
   strict = true;

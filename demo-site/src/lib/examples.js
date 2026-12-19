@@ -356,6 +356,61 @@ const DYNAMIC_PATHS_CONFIG_TEXT = `// The file sets app.name and server.host. Dy
 /******************************************************************************/
 
 
+// The schema code for the env naming example. envPrefix adds DEMO_ to every env
+// name; the infer sentinel derives the rest of the name from the path.
+const ENV_NAMING_SCHEMA_CODE = `// envPrefix adds DEMO_ to every env name. The infer sentinel
+// derives a name from the field path, so server.port becomes SERVER_PORT.
+return defineConfig(
+  { envPrefix: 'DEMO_' },
+  {
+    app: {
+      name: {
+        type: 'string',
+        default: 'Env Naming Demo',
+        doc: 'No env name, so no environment variable is read.',
+      },
+    },
+    server: {
+      port: {
+        type: 'port',
+        default: 3000,
+        env: infer,
+        doc: 'Inferred env name: DEMO_SERVER_PORT.',
+      },
+    },
+    logging: {
+      level: {
+        type: 'enum',
+        values: ['info', 'debug'],
+        default: 'info',
+        env: infer,
+        doc: 'Inferred env name: DEMO_LOGGING_LEVEL.',
+      },
+    },
+    api: {
+      key: {
+        type: 'string',
+        env: 'API_KEY',
+        sensitive: true,
+        nullable: true,
+        default: null,
+        doc: 'The explicit env API_KEY is read as DEMO_API_KEY.',
+      },
+    },
+  }
+);
+`;
+
+
+// The .env file for the env naming example.
+const ENV_NAMING_DOTENV = `# envPrefix applies to explicit and inferred names alike.
+DEMO_API_KEY=demo-secret-key
+`;
+
+
+/******************************************************************************/
+
+
 // The schema code for the custom parser example. registerParser() adds the INI
 // format; the parser turns sections into groups and typed text into values.
 const CUSTOM_PARSER_SCHEMA_CODE = `// Parse the value of an item from an .ini file.
@@ -568,6 +623,21 @@ export const SAMPLES = {
       ],
       dotenvContent: DYNAMIC_PATHS_DOTENV,
       configContent: DYNAMIC_PATHS_CONFIG_TEXT,
+      cliText: '',
+    },
+  },
+  envNaming: {
+    name: 'Env Naming Example',
+    description: 'Example of envPrefix and inferred environment variable names.',
+    inputs: {
+      schemaCode: ENV_NAMING_SCHEMA_CODE,
+      envRows: [
+        { name: 'DEMO_SERVER_PORT', value: '4100' },
+        { name: 'DEMO_LOGGING_LEVEL', value: 'debug' },
+      ],
+      dotenvContent: ENV_NAMING_DOTENV,
+      configEnabled: false,
+      configContent: '',
       cliText: '',
     },
   },
