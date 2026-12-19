@@ -603,8 +603,8 @@ BF`) is removed before parsing. A `.json5` or `.yaml` file saved with a BOM
 therefore works, and a file that holds only a BOM counts as empty. A parser
 never sees the mark; a U+FEFF anywhere else in the file is kept as content.
 
-A non-empty file must contain an object at the top level; an empty file, one
-that is only whitespace, or one that parses to `null`, is skipped. Nested
+A non-empty file must contain a plain object at the top level; an empty file,
+one that is only whitespace, or one that parses to `null`, is skipped. Nested
 objects map to groups, and a dotted key such as `'logging.level'` names a field
 directly. A value that is an object assigned to a field of type `*` stays whole
 instead of being walked as configuration keys.
@@ -627,12 +627,12 @@ config.load({
 `parsers` option of `defineConfig()` adds or replaces one for a single instance.
 The extension is normalized, so `'toml'` and `'.TOML'` name the same parser.
 
-The parser receives the file contents as UTF-8 text and must return an object.
-One leading byte order mark (U+FEFF) has already been removed, so a custom
-parser does not have to handle a BOM. The parser is not called for an empty
-file, or one that is only whitespace: the file is skipped before the parser
-runs. `smol-toml` is not a dependency of this package; install it if you want
-TOML.
+The parser receives the file contents as UTF-8 text and must return a plain
+object. One leading byte order mark (U+FEFF) has already been removed, so a
+custom parser does not have to handle a BOM. The parser is not called for an
+empty file, or one that is only whitespace: the file is skipped before the
+parser runs. `smol-toml` is not a dependency of this package; install it if you
+want TOML.
 
 ```js
 import { registerParser } from '@odatnurd/agordisto';
@@ -1144,6 +1144,10 @@ see [Custom file parsers](#custom-file-parsers).
 from the parser, for debugging. That text can hold the line that failed, so do
 not use it where a secret may be in a file.
 
+Raw text is shown unchanged, so a built-in message keeps its own position form.
+A `parserError()` reason without a `cause` still gets the `at line ..., column
+...` suffix.
+
 `[REDACTED]` is the default text.
 `defineConfig({ redactionText: '***' }, schema)` changes it, and an empty text
 is refused. The flag is set on a field; there is no group flag.
@@ -1439,8 +1443,11 @@ function, so there is no value to return and the result is `undefined`; use
 `get()` after `load()` for what the function produced.
 
 A sensitive field gives the redaction text for a default that has a value, which
-is what `describe()` shows; `''` and `null` stay as they are. The result is a
-copy, so changing it does not change the schema.
+is what `describe()` shows; `''` and `null` stay as they are. Arrays, plain
+objects, dates, maps, sets and URLs in the result are copies, so changing them
+does not change the schema. Other objects, such as a regular expression, a
+`Buffer`, a typed array or a class instance, come back as the same object; treat
+them as read-only.
 
 `sampleConfig()` returns a nested plain object that holds the static defaults
 from the schema. It works before `load()`, because it reads the schema and
@@ -1449,7 +1456,8 @@ are left out.
 
 A group with no included fields is left out too. A sensitive default uses the
 redaction text, exactly as `describe()` and `default(path)` show it. Each value
-is a copy, and a URL default is a string, as in `describe()`.
+is copied under the same rule as `default(path)`, and a URL default is a string,
+as in `describe()`.
 
 ```js
 config.sampleConfig(); // { server: { port: 3000 }, apiKey: '[REDACTED]' }

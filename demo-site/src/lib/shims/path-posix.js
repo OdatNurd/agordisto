@@ -29,12 +29,14 @@ function normalizePosix(input, allowAboveRoot) {
   const absolute = input.startsWith('/');
   const output = [];
 
+  // Walk each segment, dropping empty and current-directory entries.
   for (const part of input.split('/')) {
     if (part === '' || part === '.') {
       continue;
     }
 
     if (part === '..') {
+      // Pop a previous segment, or keep '..' when above-root parts are allowed.
       if (output.length > 0 && output[output.length - 1] !== '..') {
         output.pop();
       }
@@ -47,6 +49,7 @@ function normalizePosix(input, allowAboveRoot) {
     }
   }
 
+  // Rebuild the path string and restore the leading slash when absolute.
   const body = output.join('/');
   if (absolute === true) {
     return `/${body}`;
@@ -67,14 +70,15 @@ export function normalize(path) {
     return '.';
   }
 
-  const absolute = path.startsWith('/');
   const trailingSlash = path.endsWith('/');
   let normalized = normalizePosix(path, true);
 
+  // Empty results and trailing slashes follow the platform conventions.
   if (normalized.length === 0) {
-    normalized = absolute === true ? '/' : '.';
+    normalized = path.startsWith('/') === true ? '/' : '.';
   }
   else if (trailingSlash === true && normalized !== '/' && normalized !== '.' && normalized.endsWith('/') === false) {
+    // Preserve one trailing slash, except for root and dot.
     normalized += '/';
   }
 
@@ -101,7 +105,9 @@ export function resolve(...paths) {
   let resolvedPath = '';
   let resolvedAbsolute = false;
 
+  // Walk right to left so the first absolute piece anchors the result.
   for (let index = paths.length - 1; index >= -1 && resolvedAbsolute === false; index -= 1) {
+    // Fall back to the shared browser cwd when the walk runs past arguments.
     const value = index >= 0 ? paths[index] : browserProcess.cwd();
 
     assertString(value, index >= 0 ? 'paths' : 'cwd');
@@ -114,6 +120,7 @@ export function resolve(...paths) {
     resolvedAbsolute = value.startsWith('/');
   }
 
+  // Normalize the combined path, keeping leading '..' only when relative.
   const output = normalizePosix(resolvedPath, resolvedAbsolute === false);
   if (resolvedAbsolute === true) {
     return output.length > 0 ? output : '/';
@@ -130,6 +137,7 @@ export function resolve(...paths) {
 export function join(...paths) {
   let joined = '';
 
+  // Validate each part and stitch non-empty pieces together with slashes.
   for (const value of paths) {
     assertString(value, 'paths');
 
@@ -172,9 +180,11 @@ export function parse(path) {
   let matchedSlash = true;
   let preDotState = 0;
 
+  // Scan backwards so the final part and dot state fall out of one pass.
   for (let index = path.length - 1; index >= start; index -= 1) {
     const code = path.charCodeAt(index);
     if (code === SLASH) {
+      // The first separator after a base name marks where that part starts.
       if (matchedSlash === false) {
         startPart = index + 1;
         break;
@@ -206,6 +216,8 @@ export function parse(path) {
   let ext = '';
   let name = '';
 
+  // Dot-only names such as '.profile' have no extension; any other final dot
+  // separates the extension from the name.
   if (end !== -1) {
     if (startDot === -1 || preDotState === 0 ||
         (preDotState === 1 && startDot === end - 1 && startDot === baseStart + 1)) {
@@ -219,6 +231,8 @@ export function parse(path) {
     }
   }
 
+  // The directory is the text before the last separator; use the root when
+  // there is no other directory text.
   let dir;
   if (startPart > 0) {
     dir = path.slice(0, startPart - 1);

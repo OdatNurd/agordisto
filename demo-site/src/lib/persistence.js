@@ -47,9 +47,11 @@ export function defaultInputs() {
  * input changes sit over the default inputs, and the result is restored so
  * every field is valid and copied. */
 export function sampleInputs(kind = 'json') {
-  const sample = SAMPLES[sampleKind(kind)];
-
-  return restoreInputs({ ...defaultInputs(), ...sample.inputs });
+  // Merge the sample's overrides over fresh defaults, then validate.
+  return restoreInputs({
+    ...defaultInputs(),
+    ...SAMPLES[sampleKind(kind)].inputs,
+  });
 }
 
 
@@ -104,10 +106,12 @@ const LEGACY_SCHEMA_COMMENT = /^\/\/ This code runs in your browser\. Return a C
 export function restoreInputs(saved) {
   const defaults = defaultInputs();
 
+  // Reject non-objects so callers always get a complete input set.
   if (saved === null || typeof saved !== 'object' || Array.isArray(saved) === true) {
     return defaults;
   }
 
+  // Keep only valid env rows and normalize their string fields.
   const envRows = Array.isArray(saved.envRows) === true
     ? saved.envRows
       .filter(row => row !== null && typeof row === 'object' && Array.isArray(row) === false)
@@ -117,6 +121,7 @@ export function restoreInputs(saved) {
       }))
     : defaults.envRows;
 
+  // Validate each field and fall back to its default.
   return {
     schemaCode: stringOr(saved.schemaCode, defaults.schemaCode).replace(LEGACY_SCHEMA_COMMENT, ''),
     envRows,
@@ -145,6 +150,7 @@ function normalizeItemName(value, fallback = '') {
     return fallback;
   }
 
+  // Trim, cap and trim again so the limit does not leave a trailing space.
   const trimmed = value.trim().slice(0, MAX_ITEM_NAME).trim();
   return trimmed === '' ? fallback : trimmed;
 }
@@ -200,6 +206,7 @@ function sampleKindFromName(name) {
 export function createItem(name, inputs, sample = null) {
   const now = Date.now();
 
+  // Normalize the name and validate inputs so saved items start clean.
   return {
     id: newItemId(now),
     name: normalizeItemName(name, 'Untitled'),
@@ -217,12 +224,12 @@ export function createItem(name, inputs, sample = null) {
 /* Create the starting workspace with the JSON and YAML examples. */
 export function createWorkspace() {
   const json = createItem(SAMPLES.json.name, sampleInputs('json'), 'json');
-  const yaml = createItem(SAMPLES.yaml.name, sampleInputs('yaml'), 'yaml');
 
+  // Start with the JSON save active and list the two examples in menu order.
   return {
     version: WORKSPACE_VERSION,
     activeId: json.id,
-    items: [json, yaml],
+    items: [json, createItem(SAMPLES.yaml.name, sampleInputs('yaml'), 'yaml')],
   };
 }
 
@@ -234,6 +241,7 @@ export function createWorkspace() {
 export function emptyWorkspace() {
   const item = createItem(untitledName([]), emptyInputs());
 
+  // Give the blank workspace one Untitled save so the menu has an item.
   return {
     version: WORKSPACE_VERSION,
     activeId: item.id,
@@ -247,6 +255,7 @@ export function emptyWorkspace() {
 
 /* Validate one saved item and return it, or null when it cannot be used. */
 function restoreItem(raw) {
+  // Reject malformed entries instead of keeping a broken save.
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw) === true) {
     return null;
   }
@@ -256,15 +265,15 @@ function restoreItem(raw) {
   }
 
   const name = normalizeItemName(raw.name, 'Untitled');
-  const sample = Object.hasOwn(raw, 'sample') === true
-    ? sampleKindOr(raw.sample)
-    : sampleKindFromName(name);
   const created = Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now();
 
+  // Recover old saves that stored only a sample name.
   return {
     id: raw.id,
     name,
-    sample,
+    sample: Object.hasOwn(raw, 'sample') === true
+      ? sampleKindOr(raw.sample)
+      : sampleKindFromName(name),
     createdAt: created,
     updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : created,
     inputs: restoreInputs(raw.inputs),
@@ -278,6 +287,7 @@ function restoreItem(raw) {
 /* Validate a saved workspace, drop bad items and keep only the first copy of a
  * duplicate id. */
 export function restoreWorkspace(raw) {
+  // Start from a known-good workspace when the shape or version is wrong.
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw) === true ||
       raw.version !== WORKSPACE_VERSION || Array.isArray(raw.items) === false) {
     return createWorkspace();
@@ -286,6 +296,7 @@ export function restoreWorkspace(raw) {
   const items = [];
   const seen = new Set();
 
+  // Drop bad items and duplicate ids, keeping the first copy of each id.
   for (const candidate of raw.items) {
     const item = restoreItem(candidate);
 
@@ -299,13 +310,12 @@ export function restoreWorkspace(raw) {
     return raw.items.length === 0 ? emptyWorkspace() : createWorkspace();
   }
 
-  const activeId = typeof raw.activeId === 'string' && seen.has(raw.activeId) === true
-    ? raw.activeId
-    : items[0].id;
-
+  // Repair the active id or point at the first remaining item.
   return {
     version: WORKSPACE_VERSION,
-    activeId,
+    activeId: typeof raw.activeId === 'string' && seen.has(raw.activeId) === true
+      ? raw.activeId
+      : items[0].id,
     items,
   };
 }
@@ -317,6 +327,7 @@ export function restoreWorkspace(raw) {
 /* Return a name that is not used by another item, adding a numeric suffix when
  * needed. */
 function uniqueName(base, items, ignoreId = null) {
+  // Ignore the item being renamed so its own name does not force a suffix.
   const names = new Set(
     items
       .filter(item => ignoreId === null || item.id !== ignoreId)
@@ -328,6 +339,7 @@ function uniqueName(base, items, ignoreId = null) {
     return clean;
   }
 
+  // Try numeric suffixes until the name is free.
   let index = 2;
   for (;;) {
     const suffix = ` ${index}`;
@@ -349,6 +361,7 @@ function uniqueName(base, items, ignoreId = null) {
 export function copyName(baseName, items = []) {
   const base = normalizeItemName(baseName, 'Untitled');
 
+  // Reserve room for the " copy" suffix before checking uniqueness.
   return uniqueName(`${base.slice(0, MAX_ITEM_NAME - 5).trim()} copy`, items);
 }
 
@@ -373,6 +386,7 @@ export function activateExample(workspace, kind) {
   const inputs = sampleInputs(nextKind);
   const existing = workspace.items.find(item => item.sample === nextKind);
 
+  // Refresh an existing save in place when the sample is already loaded.
   if (existing !== undefined) {
     existing.inputs = inputs;
     existing.updatedAt = Date.now();
@@ -381,6 +395,7 @@ export function activateExample(workspace, kind) {
     return { item: existing, inputs, created: false };
   }
 
+  // Otherwise add a new save with a unique copy of the sample name.
   const item = createItem(uniqueName(SAMPLES[nextKind].name, workspace.items), inputs, nextKind);
   workspace.items.push(item);
   workspace.activeId = item.id;
@@ -436,6 +451,7 @@ export function readWorkspace(storage) {
   }
 
   try {
+    // Parse and validate whatever is stored, falling back on errors.
     const text = store.getItem(WORKSPACE_STORAGE_KEY);
     return typeof text === 'string' ? restoreWorkspace(JSON.parse(text)) : createWorkspace();
   }
@@ -456,6 +472,7 @@ export function writeWorkspace(workspace, storage) {
   }
 
   try {
+    // Sanitize the workspace before storing it so bad data never lands.
     const plain = restoreWorkspace(workspace);
     store.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(plain));
     return true;

@@ -10,6 +10,7 @@ const kArrayType = 1;
 /* Quote a string with escapes for control characters, matching util.inspect's
  * style. */
 function quoteString(value) {
+  // Escape backslashes and control characters before choosing quote style.
   const escaped = value
     .replace(/\\/g, '\\\\')
     .replace(/\n/g, '\\n')
@@ -18,9 +19,9 @@ function quoteString(value) {
     .replace(/\f/g, '\\f')
     .replace(/\v/g, '\\v')
     .replace(/\0/g, '\\x00');
-  const useDouble = value.includes("'") === true && value.includes('"') === false;
 
-  if (useDouble === true) {
+  // Use double quotes when the value has a single quote but no double quote.
+  if (value.includes("'") === true && value.includes('"') === false) {
     return `"${escaped.replace(/"/g, '\\"')}"`;
   }
 
@@ -37,6 +38,7 @@ function formatString(value, ctx) {
   let text = value;
   let trailer = '';
 
+  // Cut the text at the limit and describe the omitted tail outside quotes.
   if (text.length > ctx.maxStringLength) {
     const remaining = text.length - ctx.maxStringLength;
 
@@ -54,6 +56,7 @@ function formatString(value, ctx) {
 /* Return an object key as a bare identifier when possible, or as a quoted
  * string. */
 function formatKey(key) {
+  // Bare identifiers keep keys readable; everything else gets quoted.
   if (identifierPattern.test(key) === true) {
     return key;
   }
@@ -67,6 +70,7 @@ function formatKey(key) {
 
 /* Return the note that says how many items were omitted. */
 function remainingText(remaining) {
+  // Keep singular and plural wording aligned with Node's inspect output.
   return `... ${remaining} more item${remaining === 1 ? '' : 's'}`;
 }
 
@@ -76,12 +80,14 @@ function remainingText(remaining) {
 
 /* Report whether an output line fits within the configured break length. */
 function isBelowBreakLength(ctx, output, start, base) {
+  // When breakLength is infinite, only embedded newlines force a break.
   if (ctx.breakLength === Infinity) {
     if (base !== '' && base.includes('\n') === true) {
       return false;
     }
 
     for (const item of output) {
+      // Any multi-line entry forces the caller to use the wrapped form.
       if (typeof item === 'string' && item.includes('\n') === true) {
         return false;
       }
@@ -90,6 +96,7 @@ function isBelowBreakLength(ctx, output, start, base) {
     return true;
   }
 
+  // Track the prefix width plus every entry as the loop advances.
   let totalLength = output.length + start;
   if (totalLength + output.length > ctx.breakLength) {
     return false;
@@ -116,6 +123,7 @@ function groupArrayElements(ctx, output, value) {
   let maxLength = 0;
   let outputLength = output.length;
 
+  // Leave room for the omitted-items marker when the array is truncated.
   if (ctx.maxArrayLength < output.length) {
     outputLength -= 1;
   }
@@ -123,6 +131,7 @@ function groupArrayElements(ctx, output, value) {
   const separatorSpace = 2;
   const dataLen = new Array(outputLength);
 
+  // Measure each entry once to find the widest one for column padding.
   for (let index = 0; index < outputLength; index += 1) {
     const len = output[index].length;
 
@@ -134,9 +143,11 @@ function groupArrayElements(ctx, output, value) {
     }
   }
 
+  // Only try columns when the terminal is wide enough and entries are short.
   const actualMax = maxLength + separatorSpace;
   if (actualMax * 3 + ctx.indentationLvl < ctx.breakLength &&
       (totalLength / actualMax > 5 || maxLength <= 6)) {
+    // Use Node's rough character-width heuristic to pick a column count.
     const approxCharHeights = 2.5;
     const averageBias = Math.sqrt(actualMax - totalLength / output.length);
     const biasedMax = Math.max(actualMax - 3 - averageBias, 1);
@@ -151,6 +162,7 @@ function groupArrayElements(ctx, output, value) {
       return output;
     }
 
+    // Measure the widest entry in each column so rows line up.
     const lineMaxLength = [];
     for (let column = 0; column < columns; column += 1) {
       let lineMax = 0;
@@ -163,6 +175,7 @@ function groupArrayElements(ctx, output, value) {
       lineMaxLength[column] = lineMax + separatorSpace;
     }
 
+    // Right-align numeric arrays like Node; other arrays stay left-aligned.
     let padStart = true;
     if (value !== undefined) {
       for (let index = 0; index < outputLength; index += 1) {
@@ -173,6 +186,7 @@ function groupArrayElements(ctx, output, value) {
       }
     }
 
+    // Assemble each row with the padding for its column.
     const grouped = [];
     for (let index = 0; index < outputLength; index += columns) {
       const max = Math.min(index + columns, outputLength);
@@ -196,6 +210,7 @@ function groupArrayElements(ctx, output, value) {
       grouped.push(line);
     }
 
+    // Reattach the omitted-items marker as the final row.
     if (ctx.maxArrayLength < output.length) {
       grouped.push(output[outputLength]);
     }
@@ -213,10 +228,12 @@ function groupArrayElements(ctx, output, value) {
 /* Join formatted entries with the indentation, line breaks and brackets for the
  * current compact mode. */
 function reduceToSingleString(ctx, output, base, braces, extrasType, level, value) {
+  // Numeric compact mode tries a one-line form for short arrays first.
   if (ctx.compact !== true) {
     if (typeof ctx.compact === 'number' && ctx.compact >= 1) {
       const entries = output.length;
 
+      // Grouping can change the item count, which skips the one-line check.
       if (extrasType === kArrayType && entries > 6) {
         output = groupArrayElements(ctx, output, value);
       }
@@ -226,6 +243,7 @@ function reduceToSingleString(ctx, output, base, braces, extrasType, level, valu
           braces[0].length + base.length + 10;
 
         if (isBelowBreakLength(ctx, output, start, base) === true) {
+          // Embedded newlines keep the output from collapsing onto one line.
           const joinedOutput = output.join(', ');
           if (joinedOutput.includes('\n') === false) {
             return `${base ? `${base} ` : ''}${braces[0]} ${joinedOutput} ${braces[1]}`;
@@ -239,10 +257,12 @@ function reduceToSingleString(ctx, output, base, braces, extrasType, level, valu
       `${output.join(`,${indentation}  `)}${indentation}${braces[1]}`;
   }
 
+  // Boolean compact mode still prefers one line when everything fits.
   if (isBelowBreakLength(ctx, output, 0, base) === true) {
     return `${braces[0]}${base ? ` ${base}` : ''} ${output.join(', ')} ${braces[1]}`;
   }
 
+  // Wrap entries across indented lines when the single-line form is too long.
   const indentation = ' '.repeat(ctx.indentationLvl);
   const lineStart = base === '' && braces[0].length === 1
     ? ' '
@@ -257,6 +277,8 @@ function reduceToSingleString(ctx, output, base, braces, extrasType, level, valu
 
 /* Format one object or array property value and return it with its key. */
 function formatProperty(ctx, object, level, key, isArray) {
+  // Reserve nested indentation before rendering the value. In compact mode,
+  // object properties that overflow the break length move to the next line.
   const diff = ctx.compact !== true || isArray === true ? 2 : 3;
   ctx.indentationLvl += diff;
   let extra = ' ';
@@ -268,6 +290,7 @@ function formatProperty(ctx, object, level, key, isArray) {
 
   ctx.indentationLvl -= diff;
 
+  // Arrays return just the rendered value; objects keep their key.
   if (isArray === true) {
     return value;
   }
@@ -282,6 +305,7 @@ function formatProperty(ctx, object, level, key, isArray) {
 /* Format one value with Node's inspect rules for primitives, collections,
  * errors and custom inspectors. */
 function layout(entry, level, ctx) {
+  // Handle primitives and simple built-ins before cycle and depth bookkeeping.
   if (entry === null) {
     return 'null';
   }
@@ -320,6 +344,7 @@ function layout(entry, level, ctx) {
     return `[Function: ${entry.name || '(anonymous)'}]`;
   }
 
+  // Built-ins with compact inspect forms ignore the depth limit.
   if (entry instanceof Date) {
     return Number.isNaN(entry.getTime()) === true ? 'Invalid Date' : entry.toISOString();
   }
@@ -336,11 +361,13 @@ function layout(entry, level, ctx) {
     return `${entry.name}: ${entry.message}`;
   }
 
+  // Stop before recursing into an object that is already on the stack.
   if (ctx.seen.has(entry) === true) {
     return '[Circular]';
   }
 
   if (entry instanceof Map) {
+    // Empty maps print in full; non-empty ones collapse past the depth limit.
     if (entry.size === 0) {
       return 'Map(0) {}';
     }
@@ -355,6 +382,7 @@ function layout(entry, level, ctx) {
     const items = [];
     let count = 0;
 
+    // Render entries in order, stopping with a count at maxArrayLength.
     for (const [key, item] of entry) {
       if (count >= ctx.maxArrayLength) {
         items.push(remainingText(entry.size - count));
@@ -370,6 +398,7 @@ function layout(entry, level, ctx) {
   }
 
   if (entry instanceof Set) {
+    // Like Map, an empty Set ignores the depth limit.
     if (entry.size === 0) {
       return 'Set(0) {}';
     }
@@ -384,6 +413,7 @@ function layout(entry, level, ctx) {
     const items = [];
     let count = 0;
 
+    // Render values in insertion order, stopping at the same limit.
     for (const item of entry) {
       if (count >= ctx.maxArrayLength) {
         items.push(remainingText(entry.size - count));
@@ -400,6 +430,7 @@ function layout(entry, level, ctx) {
     return reduceToSingleString(ctx, items, '', [`Set(${entry.size}) {`, '}'], kObjectType, level);
   }
 
+  // Objects can supply their own rendering through util.inspect.custom.
   const custom = entry[customInspectSymbol];
   if (typeof custom === 'function') {
     const rendered = custom.call(entry, ctx.depth - level, ctx, inspect);
@@ -415,6 +446,7 @@ function layout(entry, level, ctx) {
     : Object.getOwnPropertySymbols(entry).filter(symbol => (
       Object.getOwnPropertyDescriptor(entry, symbol)?.enumerable === true
     ));
+  // Null-prototype and custom-class objects show their type in the prefix.
   let prefix = '';
 
   if (isArray === false) {
@@ -440,10 +472,12 @@ function layout(entry, level, ctx) {
   ctx.currentDepth = level + 1;
   let rendered;
 
+  // Arrays render slots up to the cap; objects render keys and symbols.
   if (isArray === true) {
     const items = [];
     const maxLength = Math.min(Math.max(0, ctx.maxArrayLength), entry.length);
 
+    // Render array slots up to the cap and note any omitted tail.
     for (let index = 0; index < maxLength; index += 1) {
       items.push(formatProperty(ctx, entry, level, index, true));
     }
@@ -458,6 +492,7 @@ function layout(entry, level, ctx) {
     return rendered;
   }
 
+  // Render own enumerable string keys in normal property order.
   const entries = [];
   for (const key of keys) {
     entries.push(formatProperty(ctx, entry, level, key, false));
@@ -465,6 +500,7 @@ function layout(entry, level, ctx) {
 
   for (const symbol of symbols) {
     ctx.indentationLvl += 2;
+    // Render while the extra indent is active, before restoring it.
     const value = layout(entry[symbol], level + 1, ctx);
 
     ctx.indentationLvl -= 2;
@@ -483,12 +519,13 @@ function layout(entry, level, ctx) {
 
 /* Format a value for display with depth, length, compact and break options. */
 export function inspect(value, options = {}) {
-  const depth = options.depth ?? 2;
+  // Null length limits mean unlimited; missing options use Node's defaults.
   const maxArrayLength = options.maxArrayLength === null ? Infinity : (options.maxArrayLength ?? 100);
   const maxStringLength = options.maxStringLength === null ? Infinity : (options.maxStringLength ?? 10000);
 
+  // Keep mutable formatting state in one context for recursive calls.
   const ctx = {
-    depth,
+    depth: options.depth ?? 2,
     breakLength: options.breakLength ?? 80,
     compact: options.compact ?? 3,
     maxArrayLength,

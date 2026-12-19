@@ -39,13 +39,17 @@
     entries = [];
   });
 
+  /* Scroll the log to the bottom after Svelte renders the latest entry. */
   async function scrollLog() {
     await tick();
+    // logElement can disappear if the panel is torn down mid-await.
     if (logElement !== null) {
       logElement.scrollTop = logElement.scrollHeight;
     }
   }
 
+  /* Submit one console expression, show a pending row, and append the reply
+   * unless a reset invalidated this request. */
   async function submit(override) {
     if (ready !== true || pending === true) {
       return;
@@ -56,6 +60,7 @@
       return;
     }
 
+    // Snapshot the reset key so replies from before a reset can be ignored.
     const keyAtStart = resetKey;
 
     pending = true;
@@ -75,6 +80,7 @@
       outcome = await evaluate(text);
     }
     catch (error) {
+      // Turn thrown errors into the same shape as evaluator replies.
       outcome = {
         ok: false,
         display: '',
@@ -85,6 +91,7 @@
       };
     }
 
+    // A reset while waiting discards this reply and its pending row.
     if (keyAtStart !== resetKey) {
       return;
     }
@@ -102,6 +109,7 @@
       },
     ];
 
+    // Skip adjacent duplicate commands when updating input history.
     if (history[history.length - 1] !== text) {
       history = [...history, text];
     }
@@ -109,20 +117,25 @@
     await scrollLog();
   }
 
-  // Blur commits the field text without leaving history browsing, so a draft
-  // survives a click on another tab or control.
+
+  /****************************************************************************/
+
+
+  /* Record field text on blur without leaving history browsing, so a draft
+   * survives a click on another tab or control. */
   function handleCommit(value) {
     expression = value;
   }
 
-  // Up goes to older entries; Down goes forward and then back to the draft that
-  // was in the field before browsing started.
+  /* Step backward or forward through submitted history and restore the draft
+   * after the newest entry. */
   function stepHistory(direction, currentValue) {
     if (history.length === 0) {
       return false;
     }
 
     if (direction < 0) {
+      // First Up press saves the current draft before browsing older entries.
       if (historyIndex === -1) {
         draft = currentValue;
         historyIndex = history.length - 1;
@@ -144,6 +157,7 @@
       expression = history[historyIndex];
     }
     else {
+      // Moving past the newest entry restores and clears the saved draft.
       historyIndex = -1;
       expression = draft;
       draft = '';
@@ -152,28 +166,35 @@
     return true;
   }
 
+  /* Forget the current history position and saved draft. */
   function resetBrowsing() {
     historyIndex = -1;
     draft = '';
   }
 
+  /* Handle keyboard shortcuts for submit and history navigation while leaving
+   * text editing alone. */
   function handleKeydown(event) {
+    // Do not intercept keys while an input method is composing text.
     if (event.isComposing === true) {
       return;
     }
 
     if (event.key === 'Enter') {
       event.preventDefault();
+      // A pending request ignores extra Enter presses.
       if (pending === false) {
         void submit(event.currentTarget.value);
       }
       return;
     }
 
+    // Modifier shortcuts belong to the browser or operating system.
     if (event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
 
+    // Shifted characters edit the field and leave history browsing.
     if (event.shiftKey) {
       if (event.key.length === 1) {
         resetBrowsing();
@@ -198,11 +219,18 @@
       return;
     }
 
+    // Any text edit or deletion ends history browsing.
     if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Delete') {
       resetBrowsing();
     }
   }
 
+
+  /****************************************************************************/
+
+
+  /* Clear the visible console log while leaving history and pending state
+   * intact. */
   function clearEntries() {
     entries = [];
   }

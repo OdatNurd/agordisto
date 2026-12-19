@@ -18,11 +18,12 @@ const target = path.join(root, 'output/client/styles');
 
 /* Recursively collect the paths of all CSS files under a directory. */
 async function findCss(directory) {
-  const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
 
-  for (const entry of entries) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
+
+    // Recurse into folders; keep only CSS files at this level.
     if (entry.isDirectory() === true) {
       files.push(...await findCss(full));
     }
@@ -41,9 +42,11 @@ async function findCss(directory) {
 /* Replace output/client/styles with a copy of the Web Awesome styles and remove
  * remote font imports from the copied CSS files. */
 export async function syncStyles() {
+  // Start each build from a fresh copy of the bundled styles.
   await rm(target, { recursive: true, force: true });
   await cp(source, target, { recursive: true });
 
+  // Drop remote font imports, which cannot load reliably in the demo.
   let rewritten = 0;
   for (const file of await findCss(target)) {
     const css = await readFile(file, 'utf8');

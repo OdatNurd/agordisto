@@ -1,9 +1,12 @@
 <script module>
   let runtimePromise = null;
 
+  /* Load the editor runtime chunk once and cache the promise for later
+   * mounts. A failed load clears the cache so a later mount can retry. */
   function loadRuntime() {
     if (runtimePromise === null) {
       runtimePromise = import('../lib/code-editor-runtime.js').catch(error => {
+        // Let the next mount retry after a failed chunk load.
         runtimePromise = null;
         throw error;
       });
@@ -39,23 +42,29 @@
   let editor = null;
   let pendingFocus = null;
 
+  /* Forward editor text changes to the bound change callback. */
   function handleChange(nextValue) {
     onChange(nextValue);
   }
 
+
+  /****************************************************************************/
+
+
+  /* Capture focus, selection, and scroll state from the fallback textarea
+   * before swapping in the full editor. */
   function captureFallback() {
     const element = fallback;
     const inner = element?.shadowRoot?.querySelector('textarea') ?? null;
 
+    // Nothing meaningful to restore while the fallback field is absent.
     if (inner === null) {
       return { focused: false, start: 0, end: 0, scrollTop: 0 };
     }
 
-    const focused = element.shadowRoot?.activeElement === inner ||
-      document.activeElement === element;
-
     return {
-      focused,
+      focused: element.shadowRoot?.activeElement === inner ||
+        document.activeElement === element,
       start: inner.selectionStart ?? 0,
       end: inner.selectionEnd ?? inner.selectionStart ?? 0,
       scrollTop: inner.scrollTop ?? 0,
@@ -66,6 +75,7 @@
   // on screen works during the wait and stays if the chunk cannot load.
   $effect(() => {
     let cancelled = false;
+    // Ignore the loaded module or error if this mount has already cleaned up.
     loadRuntime().then(module => {
       if (cancelled === false) {
         runtime = module;
@@ -85,6 +95,7 @@
       return;
     }
 
+    // Save fallback caret state before switching to the full editor.
     pendingFocus = captureFallback();
     phase = 'editor';
   });
@@ -97,6 +108,7 @@
       return;
     }
 
+    // Read props once without tracking so the editor is created on mount.
     const initial = untrack(() => ({ value, language, hasHint }));
 
     let nextEditor;
@@ -122,6 +134,7 @@
     const focus = pendingFocus;
     pendingFocus = null;
 
+    // Restore focus and scroll from the fallback textarea when present.
     if (focus?.focused === true) {
       nextEditor.focus(focus.start, focus.end);
     }
@@ -139,6 +152,8 @@
   });
 
   $effect(() => {
+    // Read both props before the guard so this effect tracks them even while
+    // the editor is not mounted yet.
     const nextValue = value;
     const nextLanguage = language;
     if (mounted === false || editor === null) {

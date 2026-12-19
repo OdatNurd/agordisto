@@ -10,7 +10,7 @@ import { parseAst } from 'rollup/parseAst';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const processShim = path.resolve(here, '../src/lib/shims/process.js');
 
-// Normalize path separators so module ID checks work on every platform.
+/* Normalize path separators so module ID checks work on every platform. */
 const normalizeId = value => value.split(path.sep).join('/');
 const normalizedShim = normalizeId(processShim);
 
@@ -31,6 +31,7 @@ function createScope(parent) {
 function isFree(scope, name) {
   let current = scope;
 
+  // Walk up the scope chain until a binding matches or we run out.
   while (current !== null) {
     if (current.names.has(name) === true) {
       return false;
@@ -47,6 +48,7 @@ function isFree(scope, name) {
 
 /* Add every identifier introduced by a binding pattern to the scope names. */
 function addPatternNames(pattern, names) {
+  // Empty slots and absent patterns add nothing.
   if (pattern === null || pattern === undefined) {
     return;
   }
@@ -54,6 +56,7 @@ function addPatternNames(pattern, names) {
   if (pattern.type === 'Identifier') {
     names.add(pattern.name);
   }
+  // Unwrap rest and default wrappers before recursing into nested patterns.
   else if (pattern.type === 'RestElement') {
     addPatternNames(pattern.argument, names);
   }
@@ -87,6 +90,7 @@ function declareStatement(statement, scope) {
     return;
   }
 
+  // Variables introduce every name in their binding patterns.
   if (statement.type === 'VariableDeclaration') {
     for (const declarator of statement.declarations) {
       addPatternNames(declarator.id, scope.names);
@@ -101,6 +105,7 @@ function declareStatement(statement, scope) {
       scope.names.add(specifier.local.name);
     }
   }
+  // Exports can wrap a declaration that introduces names.
   else if (statement.type === 'ExportNamedDeclaration' && statement.declaration !== null) {
     declareStatement(statement.declaration, scope);
   }
@@ -118,6 +123,7 @@ function declareStatement(statement, scope) {
 
 /* Record the bindings declared by a list of statements in the current scope. */
 function declareStatements(statements, scope) {
+  // Walk the statement list in order so export wrappers resolve the same way.
   for (const statement of statements) {
     declareStatement(statement, scope);
   }
@@ -150,6 +156,7 @@ function scan(node, scope) {
       return node.name === 'process' && isFree(scope, 'process');
 
     case 'Program': {
+      // Declare top-level bindings first so declarations are not free.
       const root = createScope(scope);
       declareStatements(node.body, root);
       return scan(node.body, root);
@@ -159,6 +166,7 @@ function scan(node, scope) {
       return scanBlock(node, scope);
 
     case 'VariableDeclaration':
+      // Binding names declare locally; initializers may reference process.
       for (const declarator of node.declarations) {
         if (scanPattern(declarator.id, scope) === true) {
           return true;
@@ -173,17 +181,22 @@ function scan(node, scope) {
     case 'FunctionExpression':
     case 'ArrowFunctionExpression': {
       const functionScope = createScope(scope);
+
+      // Function names and parameters belong to the function scope.
       if (node.id !== null && node.id !== undefined) {
         functionScope.names.add(node.id.name);
       }
       for (const param of node.params) {
         addPatternNames(param, functionScope.names);
       }
+
+      // Scan parameter defaults and pattern keys before the body.
       for (const param of node.params) {
         if (scanPattern(param, functionScope) === true) {
           return true;
         }
       }
+
       if (node.body.type === 'BlockStatement') {
         return scanBlock(node.body, functionScope);
       }
@@ -193,6 +206,8 @@ function scan(node, scope) {
     case 'ClassDeclaration':
     case 'ClassExpression': {
       const classScope = createScope(scope);
+
+      // The class name is visible in its own heritage and body.
       if (node.id !== null && node.id !== undefined) {
         classScope.names.add(node.id.name);
       }
@@ -210,6 +225,7 @@ function scan(node, scope) {
           }
         }
         else if (element.type === 'StaticBlock') {
+          // Static blocks get their own lexical scope.
           const blockScope = createScope(classScope);
           declareStatements(element.body, blockScope);
           if (scan(element.body, blockScope) === true) {
@@ -222,6 +238,7 @@ function scan(node, scope) {
     }
 
     case 'ForStatement': {
+      // Loop declarations are scoped to the header and body.
       const loopScope = createScope(scope);
       if (node.init !== null && node.init !== undefined) {
         declareStatement(node.init, loopScope);
@@ -261,6 +278,7 @@ function scan(node, scope) {
     case 'CatchClause': {
       const catchScope = createScope(scope);
 
+      // The catch parameter is local to the catch body.
       if (node.param !== null && node.param !== undefined) {
         addPatternNames(node.param, catchScope.names);
         if (scanPattern(node.param, catchScope) === true) {
@@ -299,6 +317,7 @@ function scan(node, scope) {
           return true;
         }
       }
+      // A destructuring target can contain computed keys or defaults.
       else if (scanPattern(node.left, scope) === true) {
         return true;
       }
@@ -322,6 +341,7 @@ function scan(node, scope) {
         return true;
       }
 
+      // Export specifiers reference existing bindings without declaring them.
       for (const specifier of node.specifiers) {
         if (specifier.local.name === 'process' && isFree(scope, 'process') === true) {
           return true;
@@ -351,6 +371,7 @@ function scan(node, scope) {
 /* Visit the child nodes of an unhandled AST node, skipping location
  * metadata. */
 function scanChildren(node, scope) {
+  // Walk array and object children, stopping at the first match.
   for (const [key, value] of Object.entries(node)) {
     if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') {
       continue;
@@ -381,6 +402,7 @@ function scanChildren(node, scope) {
 function scanBlock(node, parentScope) {
   const scope = createScope(parentScope);
 
+  // Declare block locals before scanning so their references are not free.
   declareStatements(node.body, scope);
   return scan(node.body, scope);
 }
@@ -415,6 +437,7 @@ function scanPattern(pattern, scope) {
       return false;
 
     case 'ObjectPattern':
+      // Rest entries recurse; other properties can have keys and defaults.
       for (const property of pattern.properties) {
         if (property.type === 'RestElement') {
           if (scanPattern(property.argument, scope) === true) {
@@ -449,6 +472,7 @@ function referencesProcess(code) {
   const ast = parseAst(code);
   const root = createScope(null);
 
+  // Seed the root scope with top-level declarations before scanning.
   declareStatements(ast.body, root);
 
   return scan(ast.body, root);
@@ -461,6 +485,7 @@ function referencesProcess(code) {
 /* Create the Rollup plugin that imports the shared browser process shim at the
  * top of matching library modules which reference free `process`. */
 export function sharedProcessShim(repositoryLib) {
+  // Normalize the library root once so transform compares normalized IDs.
   const normalizedLib = `${normalizeId(repositoryLib)}/`;
 
   return {
@@ -470,12 +495,15 @@ export function sharedProcessShim(repositoryLib) {
     // to `process`; leave the shim itself and all other modules alone.
     transform(code, id) {
       const normalized = normalizeId(id);
+
+      // Skip the shim itself, other trees, and modules with no free process.
       if (normalized === normalizedShim ||
           normalized.startsWith(normalizedLib) === false ||
           referencesProcess(code) === false) {
         return null;
       }
 
+      // Import the browser shim under the process name expected by the source.
       return {
         code: `import { browserProcess as process } from ${JSON.stringify(processShim)};\n${code}`,
         map: null,

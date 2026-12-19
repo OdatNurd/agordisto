@@ -25,7 +25,7 @@ import { syncStyles } from './tools/syncWebAwesomeAssets.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(here, '..');
 
-// Normalize path separators so module ID checks work on every platform.
+/* Normalize path separators so module ID checks work on every platform. */
 const normalizeId = value => value.split(path.sep).join('/');
 
 // Key directories that we use during bundling
@@ -72,6 +72,7 @@ console.log(`build mode: ${production ? 'production' : 'development'}`);
  *
  * Here, last known means "last time I remembered to update this". */
 function getLibraryVersion() {
+  // Ask git for the newest version tags; ignore errors when git is absent.
   try {
     const tags = execFileSync(
       'git',
@@ -145,6 +146,7 @@ function emitStatic(directory) {
         return files;
       };
 
+      // Emit each file relative to the static root with forward slashes.
       for (const file of walk(directory)) {
         this.emitFile({
           type: 'asset',

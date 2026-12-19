@@ -3,6 +3,7 @@
 
   let { field, mode = 'result' } = $props();
 
+  /* Classify a field source label into the badge category shown in the UI. */
   function sourceKind(source) {
     if (typeof source !== 'string') {
       return 'other';
@@ -19,11 +20,15 @@
     if (source === 'default' || source === 'none' || source === 'dynamic') {
       return source;
     }
+    // Keep unknown labels neutral rather than inventing a source type.
     return 'other';
   }
 
+  /* Pick the badge variant that matches the field's source category. */
   function sourceVariant(source) {
     const kind = sourceKind(source);
+    // CLI and dynamic sources stand out; environment and file get their own
+    // semantic colors.
     if (kind === 'cli' || kind === 'dynamic') {
       return 'brand';
     }

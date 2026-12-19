@@ -17,6 +17,7 @@
   let deleteOpen = $state(false);
   let renameInput = null;
 
+  /* Handle dropdown selections for saved items, examples, and menu commands. */
   function handleSelect(event) {
     const selected = event.detail?.item;
     if (selected === undefined || selected === null) {
@@ -26,6 +27,7 @@
     const value = typeof selected.value === 'string' ? selected.value : '';
     if (value.startsWith('item:')) {
       const id = value.slice(5);
+      // Checkbox items reflect which saved item is currently active.
       if (selected.type === 'checkbox') {
         selected.checked = id === activeId;
       }
@@ -39,12 +41,14 @@
       return;
     }
 
+    // Remaining values are menu commands rather than saved item ids.
     switch (value) {
       case 'new':
         onSaveCopy();
         break;
 
       case 'rename':
+        // Seed the rename field with the current name before opening.
         if (renameInput !== null) {
           renameInput.value = activeName;
         }
@@ -62,15 +66,22 @@
     }
   }
 
+
+  /****************************************************************************/
+
+
+  /* Apply a trimmed rename value when not empty, then close the dialog. */
   function confirmRename() {
     const name = typeof renameInput?.value === 'string' ? renameInput.value.trim() : '';
     if (name !== '') {
       onRename(name);
     }
 
+    // Closing the dialog even when the name is empty leaves the old name.
     renameOpen = false;
   }
 
+  /* Submit the rename dialog when Enter is pressed in the name field. */
   function handleRenameKey(event) {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -78,6 +89,7 @@
     }
   }
 
+  /* Focus and select the rename field when its dialog finishes opening. */
   function focusRename() {
     if (renameInput !== null) {
       renameInput.focus();
@@ -85,6 +97,7 @@
     }
   }
 
+  /* Close the delete dialog and remove the active saved item. */
   function confirmDelete() {
     deleteOpen = false;
     onDelete();

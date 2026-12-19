@@ -163,6 +163,7 @@ const baseExtensions = [
 
 /* Build the ARIA and spelling attributes for the editor content element. */
 function attributesFor(labelledBy, describedBy) {
+  // Keep spellcheck off; optional ARIA ids are added only when provided.
   const attributes = {
     'aria-multiline': 'true',
     autocapitalize: 'off',
@@ -201,12 +202,14 @@ export function createCodeEditor(options) {
     throw new Error('A parent element is needed for the code editor.');
   }
 
+  // Keep the language in a compartment so sync() can swap it without rebuilding
+  // the view.
   const languageSlot = new Compartment();
   const contentAttributes = attributesFor(labelledBy, describedBy);
   let currentLanguage = languageKind(language);
   let applyingExternal = false;
 
-  /* Create an editor state for one document and language kind. */
+  // Create a fresh state for a document and language; only user edits report.
   function createState(text, kind) {
     return EditorState.create({
       doc: String(text ?? ''),
@@ -215,6 +218,7 @@ export function createCodeEditor(options) {
         languageSlot.of(LANGUAGES[kind]),
         contentAttributes,
         EditorView.updateListener.of(update => {
+          // Ignore changes made by sync() so replacing a document stays silent.
           if (update.docChanged === true && applyingExternal === false) {
             onChange(update.state.doc.toString());
           }
@@ -223,6 +227,7 @@ export function createCodeEditor(options) {
     });
   }
 
+  // Mount one view and reuse it for every sync() call.
   const view = new EditorView({
     parent,
     state: createState(doc, currentLanguage),
@@ -258,6 +263,7 @@ export function createCodeEditor(options) {
       }
 
       if (wantedLanguage !== currentLanguage) {
+        // A language-only change keeps the text and undo history.
         currentLanguage = wantedLanguage;
         view.dispatch({ effects: languageSlot.reconfigure(LANGUAGES[wantedLanguage]) });
       }
@@ -265,6 +271,7 @@ export function createCodeEditor(options) {
 
     // Focus the editor and set its selection to the given range.
     focus(anchor = 0, head = anchor) {
+      // Clamp both endpoints to the document and fall back to safe defaults.
       const length = view.state.doc.length;
       const start = Math.max(0, Math.min(Number.isFinite(anchor) ? anchor : 0, length));
       const end = Math.max(0, Math.min(Number.isFinite(head) ? head : start, length));

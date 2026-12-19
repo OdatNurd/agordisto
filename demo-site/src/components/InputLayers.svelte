@@ -35,16 +35,17 @@
       : `${cliPreview.tokens.length} ${cliPreview.tokens.length === 1 ? 'arg' : 'args'}`
   );
 
-  // Web Awesome updates wa-input while typing but does not pass the inner input
-  // event out of its shadow root.
-  //
-  // Listen to the inner input directly so the CLI preview and environment rows
-  // refresh while the user types. */
+  /* Web Awesome updates wa-input while typing but does not pass its inner input
+   * event out of the shadow root.
+   *
+   * Listen to the inner input directly so the CLI preview and environment rows
+   * refresh while the user types. */
   function liveInput(node, onValue) {
     let current = onValue;
     let inner = null;
     const handleInput = () => current(inner?.value ?? node.value);
     const attach = () => {
+      // Web Awesome can replace the shadow input, so rebind only when it moves.
       const next = node.shadowRoot?.querySelector('input') ?? null;
       if (next === inner) {
         return;
@@ -55,6 +56,7 @@
     };
 
     attach();
+    // Attach again once the custom element finishes its first render.
     node.updateComplete?.then(attach);
 
     return {
@@ -67,20 +69,28 @@
     };
   }
 
+
+  /****************************************************************************/
+
+
+  /* Replace one field of one environment row and keep other rows unchanged. */
   function updateEnvRow(index, key, value) {
+    // Build a new array so Svelte sees the bound list change.
     envRows = envRows.map((row, rowIndex) => (
       rowIndex === index ? { ...row, [key]: value } : row
     ));
   }
 
+  /* Append an empty environment row to the bound list. */
   function addEnvRow() {
     envRows = [...envRows, { name: '', value: '' }];
   }
 
+  /* Remove the environment row at the requested index. */
   function removeEnvRow(index) {
+    // Filter by index because multiple rows can have the same empty name.
     envRows = envRows.filter((_, rowIndex) => rowIndex !== index);
   }
-
 </script>
 
 <div class="input-layers">

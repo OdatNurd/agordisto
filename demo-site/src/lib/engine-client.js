@@ -22,6 +22,7 @@ function toError(value, fallback) {
     return value;
   }
 
+  // An empty caught value uses the caller's fallback message.
   const text = value === null || value === undefined ? '' : String(value);
   return new Error(text === '' ? fallback : text);
 }
@@ -32,6 +33,7 @@ function toError(value, fallback) {
 
 /* Build the result shape for a failed request. */
 function requestFailure(kind, name, message, revision, extra = {}) {
+  // Console and schema requests use different failure shapes in the UI.
   if (kind === 'console') {
     return {
       ok: false,
@@ -105,6 +107,7 @@ export function createEngineClient(options = {}) {
       return;
     }
 
+    // Stop any starting worker and report the failure before rejecting.
     const failure = toError(error, 'The engine worker could not start.');
     terminateWorker();
     state = 'failed';
@@ -112,6 +115,7 @@ export function createEngineClient(options = {}) {
     onWorkerReady(false);
     onWorkerError(failure);
 
+    // Capture and clear the handshake callbacks before rejecting.
     const reject = rejectReady;
     resolveReady = null;
     rejectReady = null;
@@ -120,6 +124,7 @@ export function createEngineClient(options = {}) {
 
   // Build the failure message for one pending request after a crash.
   function crashMessage(entry, detail) {
+    // Console and background reload requests have their own wording.
     if (entry.kind === 'console') {
       return `The engine worker stopped (${detail}). The worker was restarted.`;
     }
@@ -149,6 +154,7 @@ export function createEngineClient(options = {}) {
     terminateWorker();
     state = 'crashed';
 
+    // Snapshot pending requests before clearing the map.
     const entries = [...pending.values()];
     pending.clear();
 
@@ -160,6 +166,7 @@ export function createEngineClient(options = {}) {
       }
     }
 
+    // Reload only if inputs are current and no evaluate request is pending.
     queuedReload = reload === true &&
       hasEvaluate === false &&
       activeLoad !== null &&
@@ -170,6 +177,7 @@ export function createEngineClient(options = {}) {
     onWorkerReady(false);
     onRestart({ reason, reload: queuedReload !== null });
 
+    // Resolve each pending request with crash or timeout details.
     for (const entry of entries) {
       const text = crashed === true ? crashMessage(entry, detail) : message;
       const extra = crashed === true
@@ -179,12 +187,14 @@ export function createEngineClient(options = {}) {
       entry.resolve(requestFailure(entry.kind, 'WorkerError', text, entry.revision, extra));
     }
 
+    // Start a fresh worker after settling the old pending requests.
     spawnWorker();
   }
 
   // Reload the last loaded inputs in a fresh worker. A failed reload is
   // reported once and is not retried.
   async function runReload(job, gen) {
+    // Replay the last loaded inputs as a background evaluate request.
     const outcome = await sendRequest(
       'evaluate',
       { inputs: job.inputs },
@@ -192,10 +202,12 @@ export function createEngineClient(options = {}) {
       { background: true }
     );
 
+    // Report the result only if it still belongs to the active revision.
     if (disposed === false && job.revision === currentRevision && outcome?.stale !== true) {
       onReload(outcome);
     }
 
+    // Signal readiness again after the reload request settles.
     if (disposed === false && gen === generation && state === 'ready') {
       onWorkerReady(true);
     }
@@ -207,6 +219,7 @@ export function createEngineClient(options = {}) {
       return;
     }
 
+    // Replace any old worker and create a fresh handshake for this generation.
     terminateWorker();
     generation += 1;
     const gen = generation;
@@ -238,6 +251,7 @@ export function createEngineClient(options = {}) {
     }, timeoutMs);
 
     worker.addEventListener('message', event => {
+      // Ignore messages from old generations and after disposal.
       if (gen !== generation || disposed === true) {
         return;
       }
@@ -245,6 +259,7 @@ export function createEngineClient(options = {}) {
       const message = event?.data;
 
       if (message?.type === 'ready') {
+        // A ready message completes the handshake before the timeout fires.
         if (state !== 'starting') {
           return;
         }
@@ -260,6 +275,7 @@ export function createEngineClient(options = {}) {
         rejectReady = null;
         resolve?.(true);
 
+        // Run a queued reload before reporting readiness to the app.
         if (queuedReload === null) {
           onWorkerReady(true);
         }
@@ -282,6 +298,7 @@ export function createEngineClient(options = {}) {
         return;
       }
 
+      // Turn worker errors into a restart for the current generation.
       const failure = toError(event?.message, 'The engine worker stopped.');
       handleWorkerFailure(failure, gen);
     });
@@ -298,11 +315,13 @@ export function createEngineClient(options = {}) {
   // Resolve one worker reply, dropping replies with an old revision or an
   // unknown request ID.
   function completeRequest(message) {
+    // Ignore replies for requests that timed out or were dropped.
     const entry = pending.get(message.id);
     if (entry === undefined) {
       return;
     }
 
+    // Replies for an older revision are stale and must not update the UI.
     if (message.revision !== entry.revision) {
       pending.delete(message.id);
       clearTimeout(entry.timer);
@@ -322,6 +341,7 @@ export function createEngineClient(options = {}) {
       return;
     }
 
+    // A startup failure ends the handshake instead of restarting.
     if (state === 'starting') {
       failStart(error, gen);
       return;
@@ -331,11 +351,11 @@ export function createEngineClient(options = {}) {
       return;
     }
 
-    const detail = toError(error, 'The engine worker stopped.').message;
+    // A ready worker crash restarts it and queues a reload of active inputs.
     restartWorker({
       reason: 'crash',
       reload: true,
-      detail,
+      detail: toError(error, 'The engine worker stopped.').message,
       crashed: true,
     });
   }
@@ -349,6 +369,7 @@ export function createEngineClient(options = {}) {
 
     pending.delete(id);
 
+    // Pick timeout wording and reload behavior by request kind.
     const isConsole = entry.kind === 'console';
     const isBackground = entry.background === true;
     const reason = isConsole ? 'console-timeout' : isBackground ? 'reload-timeout' : 'schema-timeout';
@@ -382,14 +403,17 @@ export function createEngineClient(options = {}) {
       throw new Error('The engine client is closed.');
     }
 
+    // Start a worker if none is starting or ready.
     if (state !== 'starting' && state !== 'ready') {
       spawnWorker();
     }
 
+    // Wait for an in-flight handshake before sending work.
     if (state !== 'ready' && readyPromise !== null) {
       await readyPromise;
     }
 
+    // Fail if startup failed, the worker disposed, or it is not ready.
     if (state !== 'ready' || disposed === true) {
       throw new Error('The engine worker is not ready.');
     }
@@ -397,6 +421,7 @@ export function createEngineClient(options = {}) {
 
   // Send one request after the ready handshake and resolve with its reply.
   async function sendRequest(kind, payload, revision, { background = false } = {}) {
+    // Start or wait for a worker and turn startup failures into errors.
     try {
       await ensureWorker();
     }
@@ -411,6 +436,7 @@ export function createEngineClient(options = {}) {
       );
     }
 
+    // Disposal can happen while waiting for the handshake.
     if (disposed === true) {
       return requestFailure(
         kind,
@@ -421,6 +447,7 @@ export function createEngineClient(options = {}) {
       );
     }
 
+    // Requests for replaced inputs are stale before they are sent.
     if (revision !== currentRevision) {
       return { stale: true, kind, revision };
     }
@@ -428,6 +455,7 @@ export function createEngineClient(options = {}) {
     const id = nextId;
     nextId += 1;
 
+    // Assign an id and register the request before posting it.
     return new Promise(resolve => {
       const entry = {
         id,
@@ -438,6 +466,7 @@ export function createEngineClient(options = {}) {
         timer: null,
       };
 
+      // Register the entry and timer before posting to the worker.
       entry.timer = setTimeout(() => handleTimeout(id), timeoutMs);
       pending.set(id, entry);
 
@@ -445,6 +474,7 @@ export function createEngineClient(options = {}) {
         worker.postMessage({ type: kind, id, revision, ...payload });
       }
       catch (error) {
+        // Posting failed, so clear the pending entry and resolve with an error.
         clearTimeout(entry.timer);
         pending.delete(id);
 
@@ -459,10 +489,12 @@ export function createEngineClient(options = {}) {
   function setRevision(revision) {
     currentRevision = revision;
 
+    // Drop a queued reload that belongs to an older revision.
     if (queuedReload !== null && queuedReload.revision !== currentRevision) {
       queuedReload = null;
     }
 
+    // Resolve pending requests from older revisions as stale.
     let dropped = false;
     for (const [id, entry] of [...pending]) {
       if (entry.revision !== currentRevision) {
@@ -473,6 +505,7 @@ export function createEngineClient(options = {}) {
       }
     }
 
+    // Restart when stale work was dropped so it cannot keep running.
     if (dropped === true) {
       restartWorker({
         reason: 'revision-change',
@@ -490,6 +523,7 @@ export function createEngineClient(options = {}) {
       return outcome;
     }
 
+    // Remember only a fully loaded result so a restart can reload it.
     if (outcome?.schemaError === null || outcome?.schemaError === undefined) {
       if (outcome?.result !== null && outcome?.result !== undefined) {
         activeLoad = { inputs, revision };
@@ -516,6 +550,7 @@ export function createEngineClient(options = {}) {
     state = 'disposed';
     queuedReload = null;
 
+    // Fail every pending request before rejecting the ready promise.
     for (const [id, entry] of [...pending]) {
       pending.delete(id);
       clearTimeout(entry.timer);

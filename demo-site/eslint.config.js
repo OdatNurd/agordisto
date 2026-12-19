@@ -74,7 +74,7 @@ export default [
 
   {
     rules: {
-      // These client maps are plain lookup tables, not reactive state. .
+      // These client maps are plain lookup tables, not reactive state.
       'svelte/prefer-svelte-reactivity': 'off',
     },
   },

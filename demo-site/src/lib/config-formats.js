@@ -14,7 +14,7 @@ export const FORMATS = {
 /* The default configuration type. */
 export const DEFAULT_CONFIG_FORMAT = 'json5';
 
-/* The default options for the load type of the configuraton. */
+/* The default options for loading configuration. */
 export const DEFAULT_LOAD_OPTIONS = {
   strict: 'error',
   parseCli: true,
@@ -41,6 +41,7 @@ export const DEFAULT_LOAD_INPUTS = {
 
 /* Return a supported config format, or the default if the value is unknown. */
 export function configFormatFor(format) {
+  // Unknown or missing format names fall back to the default.
   return typeof format === 'string' && Object.hasOwn(FORMATS, format) === true
     ? format
     : DEFAULT_CONFIG_FORMAT;
@@ -52,6 +53,7 @@ export function configFormatFor(format) {
 
 /* Return the file name used for a config format. */
 export function configFilename(format) {
+  // Resolve the format first so unknown names still produce a filename.
   return FORMATS[configFormatFor(format)].filename;
 }
 

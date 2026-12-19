@@ -95,6 +95,7 @@
   // Every change saves the active item and rewrites the workspace entry.
   $effect(() => {
     const id = activeId;
+    // Read every saved item name so this effect reruns on renames or reorders.
     void savedItems.map(item => item.name);
 
     storeActive();
@@ -103,19 +104,21 @@
     storageOk = writeWorkspace(workspace);
   });
 
-  // Counters stay plain so calling these inside an effect does not make the
-  // effect depend on the reactive values it writes.
+  /* Advance the console reset key so the panel clears old output. */
   function resetConsole() {
     consoleRevisionCounter += 1;
     consoleRevision = consoleRevisionCounter;
   }
 
+  /* Ask the console panel to drop its entries after a worker restart. */
   function clearConsoleEntries() {
     consoleClearCounter += 1;
     consoleClear = consoleClearCounter;
   }
 
+  /* Show a schema or worker error, clear the result, and reset the console. */
   function showSchemaError(error, prefix = '') {
+    // Keep one error shape even when a non-Error value is thrown.
     schemaError = {
       name: error?.name ?? 'WorkerError',
       message: `${prefix}${error?.message ?? String(error)}`,
@@ -124,6 +127,11 @@
     resetConsole();
   }
 
+
+  /****************************************************************************/
+
+
+  /* Create the worker client on first use, then reuse it for later calls. */
   function getEngineClient() {
     if (engineClient === null) {
       engineClient = createEngineClient({
@@ -137,10 +145,12 @@
           clearConsoleEntries();
         },
         onReload: outcome => {
+          // A failed reload replaces the result with schema error details.
           if (outcome?.schemaError) {
             showSchemaError(outcome.schemaError);
             return;
           }
+          // A successful reload refreshes both the error and result state.
           if (outcome?.result !== undefined && outcome?.result !== null) {
             schemaError = null;
             result = outcome.result;
@@ -151,25 +161,32 @@
     return engineClient;
   }
 
+  /* Mark the run idle only when no newer run or debounce timer is pending. */
   function finishRun(sequence) {
+    // A newer run owns the busy state; only the latest idle run clears it.
     if (sequence === runSequence && pendingTimer === null) {
       busy = false;
     }
   }
 
+  /* Evaluate current inputs, ignore stale replies, and publish the result or
+   * schema error. */
   async function runNow() {
     const sequence = ++runSequence;
 
     busy = true;
+    // Snapshot inputs before the engine client call for this run.
     const currentInputs = collectInputs();
 
     try {
       const outcome = await getEngineClient().evaluate(currentInputs);
 
+      // Ignore replies from runs that were superseded or invalidated.
       if (sequence !== runSequence || outcome?.stale === true) {
         return;
       }
 
+      // Schema failures clear the result and reset the console.
       if (outcome?.schemaError !== null && outcome?.schemaError !== undefined) {
         showSchemaError(outcome.schemaError);
         return;
@@ -180,6 +197,7 @@
       resetConsole();
     }
     catch (error) {
+      // Only report failures from the run that is still current.
       if (sequence === runSequence) {
         showSchemaError(error);
       }
@@ -202,11 +220,13 @@
     if (initialized === false) {
       initialized = true;
       busy = true;
+      // Run immediately once; later edits wait for the debounce timer.
       void runNow();
       return;
     }
 
     busy = true;
+    // Restart the wait on each edit so only the last pause evaluates.
     if (pendingTimer !== null) {
       clearTimeout(pendingTimer);
     }
@@ -224,21 +244,27 @@
     };
   });
 
+  /* Store schema editor edits in the reactive inputs object. */
   function handleSchemaChange(nextCode) {
     inputs.schemaCode = nextCode;
   }
 
+  /* Build a plain snapshot of the inputs for saving or evaluation. */
   function collectInputs() {
     return restoreInputs(inputs);
   }
 
+  /* Replace the active inputs in place so bound fields update. */
   function applyInputs(next) {
     Object.assign(inputs, restoreInputs(next));
   }
 
+  /* Write current inputs into the active workspace item and return the
+   * snapshot so callers can reuse it. */
   function storeActive() {
     const current = collectInputs();
     const active = workspace.items.find(item => item.id === activeId);
+    // Update only the matching stored item; a stale id leaves it untouched.
     if (active !== undefined) {
       active.inputs = current;
       active.updatedAt = Date.now();
@@ -246,18 +272,28 @@
     return current;
   }
 
+
+  /****************************************************************************/
+
+
+  /* Create a saved item from the given inputs, select it, and optionally
+   * apply its inputs to the editor. */
   function addItem(name, inputs, { reload = true } = {}) {
     const item = createItem(name, inputs);
     workspace.items.push(item);
+    // Keep the menu list in sync with the stored workspace item.
     savedItems = [...savedItems, { id: item.id, name: item.name }];
     activeId = item.id;
+    // A copy save keeps the current editor state instead of reloading it.
     if (reload === true) {
       applyInputs(item.inputs);
     }
   }
 
+  /* Switch to another saved item after saving edits to the current one. */
   function selectItem(id) {
     const next = workspace.items.find(item => item.id === id);
+    // Ignore clicks on the current item or on an id no longer stored.
     if (id === activeId || next === undefined) {
       return;
     }
@@ -266,13 +302,16 @@
     applyInputs(next.inputs);
   }
 
+  /* Save a snapshot of the active inputs under a fresh copy name. */
   function saveAsNew() {
     const inputs = storeActive();
     addItem(copyName(activeName, savedItems), inputs, { reload: false });
   }
 
+  /* Rename the active saved item when the proposed name is not empty. */
   function renameActive(name) {
     const next = renameName(name, savedItems, activeId);
+    // An empty result means the name was invalid or unchanged.
     if (next === '') {
       return;
     }
@@ -285,9 +324,11 @@
     ));
   }
 
+  /* Save current edits, activate the example, and open its config file tab. */
   function loadExample(kind) {
     storeActive();
     const { item, inputs, created } = activateExample(workspace, kind);
+    // Only newly created examples need a new entry in the saved menu.
     if (created === true) {
       savedItems = [...savedItems, { id: item.id, name: item.name }];
     }
@@ -296,11 +337,14 @@
     inputTab = 'config';
   }
 
+  /* Save current edits and add a fresh empty item with an untitled name. */
   function clearToEmpty() {
     storeActive();
     addItem(untitledName(savedItems), emptyInputs());
   }
 
+  /* Remove the active item, then select a neighbour or start a fresh empty
+   * workspace when none remain. */
   function deleteActive() {
     const index = savedItems.findIndex(item => item.id === activeId);
     const remaining = savedItems.filter(item => item.id !== activeId);
@@ -314,13 +358,20 @@
       return;
     }
 
+    // Choose the item at the same position or the new last item.
     const next = remaining[Math.min(Math.max(index, 0), remaining.length - 1)];
     savedItems = remaining;
     activeId = next.id;
     applyInputs(workspace.items.find(item => item.id === next.id)?.inputs ?? defaultInputs());
   }
 
+
+  /****************************************************************************/
+
+
+  /* Evaluate one console expression and return a plain display/error result. */
   async function handleEvaluate(expression) {
+    // Console evaluation requires a loaded Config and a ready worker.
     if (result?.ok !== true || workerReady !== true) {
       return {
         ok: false,
@@ -332,6 +383,7 @@
     try {
       const outcome = await getEngineClient().evaluateConsole(expression);
 
+      // Discard the reply when the inputs changed while it was running.
       if (outcome?.stale === true) {
         return {
           ok: false,
@@ -344,6 +396,7 @@
       }
 
       if (outcome?.ok === true) {
+        // Keep the updated config when the expression returns one.
         if (outcome.result !== undefined && outcome.result !== null) {
           result = outcome.result;
         }
@@ -360,6 +413,7 @@
       };
     }
     catch (error) {
+      // Normalize thrown errors into the plain reply shape used by the panel.
       return {
         ok: false,
         display: '',
@@ -371,6 +425,11 @@
     }
   }
 
+
+  /****************************************************************************/
+
+
+  /* Advance to the next color scheme. */
   function cycleScheme() {
     scheme = nextScheme(scheme);
   }

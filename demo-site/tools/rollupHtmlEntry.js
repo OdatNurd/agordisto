@@ -8,7 +8,7 @@ import path from 'node:path';
 const scriptTagPattern = /<script\b[^>]*\bdata-main\b[^>]*>[\s\S]*?<\/script>/i;
 const srcPattern = /\bsrc\s*=\s*(?:"[^"]*"|'[^']*')/i;
 
-// Normalize path separators so facade module IDs compare on every platform.
+/* Normalize path separators so facade module IDs compare on every platform. */
 const normalizeId = value => value.split(path.sep).join('/');
 
 
@@ -28,19 +28,23 @@ export function htmlEntry(options = {}) {
     // Read an HTML entry, find the script named by data-main, and resolve that
     // script as the Rollup entry.
     async resolveId(id) {
+      // Only HTML entry IDs belong to this plugin.
       if (id.endsWith('.html') === false) {
         return null;
       }
 
+      // Read the page once so the bundle step can rewrite it later.
       htmlSource = await fs.readFile(id, 'utf8');
       htmlFileName = options.fileName ?? path.basename(id);
 
+      // Find the data-main script tag and pull the src attribute out of it.
       const tag = htmlSource.match(scriptTagPattern)?.[0];
       const src = tag?.match(srcPattern)?.[0];
       if (!src) {
         this.error(`HTML entry ${id} is missing a data-main script with a src attribute`);
       }
 
+      // Strip the attribute name and surrounding quotes to get the path.
       const scriptPath = src
         .replace(/^src\s*=\s*/, '')
         .replace(/^(['"])(.*)\1$/, '$2');
@@ -56,6 +60,7 @@ export function htmlEntry(options = {}) {
         this.error('No HTML source was read before generateBundle');
       }
 
+      // Match the entry chunk by normalized facade ID on every platform.
       const wantedId = normalizeId(entryId ?? '');
       const entry = Object.values(bundle).find(
         item => item.type === 'chunk' &&
@@ -67,6 +72,7 @@ export function htmlEntry(options = {}) {
         this.error('Unable to find the entry chunk for the HTML output');
       }
 
+      // Point the data-main script at the hashed chunk name in the copy.
       const html = htmlSource.replace(
         scriptTagPattern,
         tag => tag.replace(srcPattern, `src="./${entry.fileName}"`)

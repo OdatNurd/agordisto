@@ -30,6 +30,7 @@
       : 0
   );
 
+  // Pick status in precedence order: busy, schema error, waiting, result.
   let status = $derived.by(() => {
     if (busy === true) {
       return result === null && schemaError === null ? 'loading' : 'running';
@@ -45,7 +46,6 @@
 
     return result.ok === true ? 'loaded' : 'error';
   });
-
 </script>
 
 <section class="panel workbench-panel results-panel" aria-label="Output" data-status={status}>

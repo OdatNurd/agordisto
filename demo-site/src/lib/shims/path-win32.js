@@ -105,11 +105,13 @@ export function isAbsolute(path) {
 function splitRoot(input) {
   const path = toBackslashes(input);
 
+  // Handle extended-length/device roots first, then plain UNC, drive and root.
   if (path.length >= 4 && isSepChar(path[0]) === true && isSepChar(path[1]) === true &&
       (path[2] === '?' || path[2] === '.') && isSepChar(path[3]) === true) {
     const marker = path[2];
     let index = 4;
 
+    // Check for an extended-length drive root.
     if (index + 2 < path.length && /[A-Za-z]/.test(path[index]) === true &&
         path[index + 1] === ':' && isSepChar(path[index + 2]) === true) {
       return {
@@ -118,6 +120,7 @@ function splitRoot(input) {
       };
     }
 
+    // Extended-length UNC roots carry a server and share.
     if (path.slice(index, index + 3).toLowerCase() === 'unc' &&
         index + 3 < path.length && isSepChar(path[index + 3]) === true) {
       index = skipSeparators(path, index + 3);
@@ -143,6 +146,7 @@ function splitRoot(input) {
     }
   }
 
+  // Plain UNC paths start with two separators and have a server/share pair.
   if (path.length >= 2 && isSepChar(path[0]) === true && isSepChar(path[1]) === true) {
     let index = 2;
     const serverPart = readSegment(path, index);
@@ -176,6 +180,7 @@ function splitRoot(input) {
     return { root: `${TWO_BS}${serverPart.segment}${BS}`, rest: path.slice(index) };
   }
 
+  // Drive-relative roots keep C: and optional drive-absolute prefixes.
   if (path.length >= 2 && /[A-Za-z]/.test(path[0]) === true && path[1] === ':') {
     if (path.length >= 3 && isSepChar(path[2]) === true) {
       return { root: `${path[0]}:${BS}`, rest: path.slice(3) };
@@ -184,10 +189,12 @@ function splitRoot(input) {
     return { root: `${path[0]}:`, rest: path.slice(2), driveOnly: true };
   }
 
+  // A single leading separator roots the path on the current drive.
   if (path.length >= 1 && isSepChar(path[0]) === true) {
     return { root: BS, rest: path.slice(1) };
   }
 
+  // No root pattern matched, so the whole path is relative.
   return { root: '', rest: path };
 }
 
@@ -234,6 +241,7 @@ export function parse(path) {
   if (isSepChar(code) === true) {
     rootEnd = 1;
 
+    // Two leading separators start a UNC root; walk server and share segments.
     if (isSepChar(path[1]) === true) {
       let j = 2;
       let last = j;
@@ -267,6 +275,8 @@ export function parse(path) {
     }
   }
   else if (/[A-Za-z]/.test(code) === true && path[1] === ':') {
+    // A drive letter with a separator is absolute; a bare drive is
+    // drive-relative.
     if (len <= 2) {
       ret.root = path;
       ret.dir = path;
@@ -296,6 +306,7 @@ export function parse(path) {
   let matchedSlash = true;
   let preDotState = 0;
 
+  // Scan backwards from the end for the final segment and its extension.
   for (let index = len - 1; index >= rootEnd; index -= 1) {
     const current = path[index];
 
@@ -326,6 +337,7 @@ export function parse(path) {
     }
   }
 
+  // Dot-only names such as '.profile' have no extension.
   if (end !== -1) {
     if (startDot === -1 || preDotState === 0 ||
         (preDotState === 1 && startDot === end - 1 && startDot === startPart + 1)) {
@@ -339,6 +351,7 @@ export function parse(path) {
     }
   }
 
+  // Keep the directory as written, including its original separators.
   if (startPart > 0 && startPart !== rootEnd) {
     ret.dir = path.slice(0, startPart - 1);
   }
@@ -358,12 +371,14 @@ export function parse(path) {
 function normalizeTail(value, allowAboveRoot) {
   const segments = [];
 
+  // Resolve segments in place, allowing leading '..' only for relative tails.
   for (const piece of toBackslashes(value).split(BS)) {
     if (piece === '' || piece === '.') {
       continue;
     }
 
     if (piece === '..') {
+      // Pop the previous segment, or keep '..' when above-root is allowed.
       if (segments.length > 0 && segments[segments.length - 1] !== '..') {
         segments.pop();
       }
@@ -390,9 +405,11 @@ export function resolve(...paths) {
   let resolvedTail = '';
   let resolvedAbsolute = false;
 
+  // Walk right to left and track the device, absolute flag and tail.
   for (let index = paths.length - 1; index >= -1; index -= 1) {
     let value;
 
+    // Arguments come first; past the start, fall back to cwd or env root.
     if (index >= 0) {
       value = paths[index];
       assertString(value, `paths[${index}]`);
@@ -481,6 +498,7 @@ export function resolve(...paths) {
       }
     }
 
+    // Keep the first device; a later piece from another drive is ignored.
     if (device.length > 0) {
       if (resolvedDevice.length > 0) {
         if (device.toLowerCase() !== resolvedDevice.toLowerCase()) {
@@ -492,6 +510,7 @@ export function resolve(...paths) {
       }
     }
 
+    // Absolute pieces need only a device; relative pieces prepend to the tail.
     if (resolvedAbsolute === true) {
       if (resolvedDevice.length > 0) {
         break;
@@ -506,6 +525,7 @@ export function resolve(...paths) {
     }
   }
 
+  // Normalize the collected tail and restore the device prefix.
   const tail = normalizeTail(resolvedTail, resolvedAbsolute === false);
   if (resolvedAbsolute === true) {
     return `${resolvedDevice}${BS}${tail}`;
@@ -530,6 +550,7 @@ export function normalize(input) {
   const parsed = splitRoot(input);
   const hasTrailingSeparator = isSepChar(input[input.length - 1]) === true;
 
+  // Rootless paths normalize like relative tails, keeping leading '..'.
   if (parsed.root === '') {
     const tail = normalizeTail(parsed.rest, true);
 
@@ -540,6 +561,7 @@ export function normalize(input) {
     return hasTrailingSeparator === true ? `${tail}${BS}` : tail;
   }
 
+  // Drive-only paths keep their drive and add a dot when the tail is empty.
   if (parsed.driveOnly === true) {
     const tail = normalizeTail(parsed.rest, true);
 
@@ -550,6 +572,8 @@ export function normalize(input) {
     return hasTrailingSeparator === true ? `${parsed.root}${tail}${BS}` : `${parsed.root}${tail}`;
   }
 
+  // Rooted paths collapse above-root segments and keep a trailing slash on the
+  // root portion.
   const tail = normalizeTail(parsed.rest, false);
   if (tail === '') {
     return parsed.root;
@@ -567,6 +591,7 @@ export function normalize(input) {
 export function join(...paths) {
   const parts = [];
 
+  // Validate each part and join non-empty pieces with backslashes.
   for (const value of paths) {
     assertString(value, 'paths');
     if (value.length > 0) {

@@ -19,14 +19,16 @@ function referenceToken(stream, limit) {
   const start = stream.pos;
   const close = findEnvReferenceClose(text, start + 2, limit);
 
+  // Leave malformed opening braces as invalid up to the limit.
   if (close === -1) {
     stream.pos = limit;
     return 'invalid';
   }
 
-  const body = text.slice(start + 2, close);
-  const reference = parseEnvReferenceBody(body);
+  // Parse the body with the same rules as the runtime.
+  const reference = parseEnvReferenceBody(text.slice(start + 2, close));
 
+  // Step past the closing brace; the body decides the token style.
   stream.pos = close + 1;
   return reference.status === 'valid' ? 'variableName' : 'invalid';
 }
@@ -39,6 +41,7 @@ function referenceToken(stream, limit) {
 function dollarToken(stream, limit) {
   const next = stream.string[stream.pos + 1];
 
+  // A doubled dollar is an escape, not a reference opening.
   if (next === '$') {
     stream.pos += 2;
     return 'escape';
@@ -62,6 +65,7 @@ function tokenQuoted(stream, state) {
   const quote = state.quote;
   const char = text[stream.pos];
 
+  // A closing quote moves to trailing text on the same line.
   if (char === quote) {
     stream.pos += 1;
     state.quote = '';
@@ -70,6 +74,7 @@ function tokenQuoted(stream, state) {
     return 'string';
   }
 
+  // Let dollarToken handle `$$` and `${...}` before scanning plain text.
   if (char === '$') {
     const token = dollarToken(stream, text.length);
     if (token !== null) {
@@ -77,11 +82,13 @@ function tokenQuoted(stream, state) {
     }
   }
 
+  // Only double-quoted values decode the `\n` escape.
   if (quote === '"' && char === '\\' && text[stream.pos + 1] === 'n') {
     stream.pos += 2;
     return 'escape';
   }
 
+  // Scan until the closing quote, escape or reference begins.
   const start = stream.pos;
   while (stream.eol() === false) {
     const current = text[stream.pos];
@@ -103,6 +110,7 @@ function tokenQuoted(stream, state) {
     stream.pos += 1;
   }
 
+  // Always consume one character so the parser cannot stall.
   if (stream.pos === start) {
     stream.pos += 1;
   }
@@ -119,6 +127,7 @@ function tokenUnquoted(stream, state) {
   const text = stream.string;
   const char = text[stream.pos];
 
+  // A hash starts a comment for the rest of the line.
   if (char === '#') {
     stream.skipToEnd();
     state.phase = 'trailing';
@@ -126,6 +135,7 @@ function tokenUnquoted(stream, state) {
     return 'comment';
   }
 
+  // Limit reference scans before an unquoted comment starts.
   if (char === '$') {
     const hash = text.indexOf('#', stream.pos);
     const token = dollarToken(stream, hash === -1 ? text.length : hash);
@@ -135,6 +145,7 @@ function tokenUnquoted(stream, state) {
     }
   }
 
+  // Scan until a comment or reference begins.
   const start = stream.pos;
   while (stream.eol() === false) {
     const current = text[stream.pos];
@@ -152,6 +163,7 @@ function tokenUnquoted(stream, state) {
     stream.pos += 1;
   }
 
+  // Consume one character to guarantee progress.
   if (stream.pos === start) {
     stream.pos += 1;
   }
@@ -166,6 +178,7 @@ function tokenUnquoted(stream, state) {
 /* Start the value after the equals sign, skipping spaces and choosing quoted,
  * unquoted or comment mode. */
 function tokenValueStart(stream, state) {
+  // Leave leading whitespace unstyled before choosing the value mode.
   if (stream.match(SPACES)) {
     return null;
   }
@@ -173,6 +186,7 @@ function tokenValueStart(stream, state) {
   const text = stream.string;
   const char = text[stream.pos];
 
+  // A hash before any value is a comment.
   if (char === '#') {
     stream.skipToEnd();
     state.phase = 'trailing';
@@ -180,6 +194,7 @@ function tokenValueStart(stream, state) {
     return 'comment';
   }
 
+  // Remember the quote so a value can continue on later lines.
   if (QUOTES.has(char) === true) {
     state.quote = char;
     state.phase = 'quoted';
@@ -202,6 +217,7 @@ function tokenTrailing(stream) {
     return null;
   }
 
+  // Check for a comment before skipping the rest of the line.
   const isComment = stream.string[stream.pos] === '#';
   stream.skipToEnd();
 
@@ -221,6 +237,7 @@ function tokenKey(stream, state) {
     return null;
   }
 
+  // Move past the equals sign and let the value tokenizer take over.
   if (stream.pos >= equals) {
     stream.pos = equals + 1;
     state.phase = 'valueStart';
@@ -233,12 +250,14 @@ function tokenKey(stream, state) {
     end -= 1;
   }
 
+  // Skip whitespace before `=` without emitting a token.
   if (end === stream.pos) {
     stream.pos = equals;
 
     return null;
   }
 
+  // Emit the trimmed key as a property name.
   stream.pos = end;
   return 'propertyName';
 }
@@ -254,14 +273,15 @@ function tokenLineStart(stream, state) {
   }
 
   const text = stream.string;
-  const char = text[stream.pos];
 
-  if (char === '#') {
+  // A hash marks a full-line comment.
+  if (text[stream.pos] === '#') {
     stream.skipToEnd();
 
     return 'comment';
   }
 
+  // Skip lines with no equals sign or an empty key.
   const equals = text.indexOf('=', stream.pos);
   if (equals === -1) {
     stream.skipToEnd();
@@ -269,6 +289,7 @@ function tokenLineStart(stream, state) {
     return null;
   }
 
+  // Strip trailing spaces before deciding whether the key is empty.
   const key = text.slice(stream.pos, equals).replace(/[ \t]+$/, '');
   if (key === '') {
     stream.skipToEnd();
@@ -279,6 +300,7 @@ function tokenLineStart(stream, state) {
   state.equals = equals;
   state.phase = 'key';
 
+  // Handle the optional `export` prefix before tokenizing the key.
   if (key.startsWith('export ')) {
     stream.pos += 6;
 
@@ -312,6 +334,7 @@ export const dotenvParser = {
 
   /* Dispatch to the tokenizer for the current part of the line. */
   token(stream, state) {
+    // Reset at the line start unless a quoted value spans lines.
     if (stream.sol() === true && state.phase !== 'quoted') {
       state.phase = 'lineStart';
     }

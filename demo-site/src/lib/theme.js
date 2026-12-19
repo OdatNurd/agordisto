@@ -1,8 +1,8 @@
 /******************************************************************************/
 
 
-// The storage key that stores the current color schema, and the list of schemes
-// we know about.
+// The storage key that stores the current color scheme, and the list of
+// schemes we know about.
 export const STORAGE_KEY = 'agordisto.demo.scheme';
 export const SCHEMES = ['auto', 'light', 'dark'];
 
@@ -25,10 +25,12 @@ export function isValidScheme(value) {
  * an unknown value. */
 export function readScheme() {
   try {
+    // Only accept a scheme name this build knows about.
     const saved = localStorage.getItem(STORAGE_KEY);
     return isValidScheme(saved) ? saved : 'auto';
   }
   catch {
+    // Blocked storage behaves like an unset preference.
     return 'auto';
   }
 }
@@ -40,6 +42,7 @@ export function readScheme() {
 /* Save a valid scheme choice, and fall back to auto for an unknown value. */
 export function writeScheme(scheme) {
   try {
+    // Clamp unknown choices to auto so bad state never lands in storage.
     localStorage.setItem(STORAGE_KEY, isValidScheme(scheme) ? scheme : 'auto');
   }
   catch {
@@ -54,6 +57,7 @@ export function writeScheme(scheme) {
 /* Resolve a scheme choice to light or dark, using the system preference for
  * auto. */
 export function resolveScheme(scheme) {
+  // Explicit choices win; auto follows the system media query.
   if (scheme === 'light' || scheme === 'dark') {
     return scheme;
   }
@@ -68,11 +72,14 @@ export function resolveScheme(scheme) {
 /* Set the Web Awesome theme classes and the data attribute on the document
  * root. */
 export function applyScheme(scheme) {
+  // Resolve first so the CSS classes match the actual light or dark theme.
   const resolved = resolveScheme(scheme);
   const root = document.documentElement;
 
   root.classList.toggle('wa-dark', resolved === 'dark');
   root.classList.toggle('wa-light', resolved === 'light');
+
+  // Keep the raw choice for the UI, even when auto resolves to light or dark.
   root.dataset.scheme = isValidScheme(scheme) ? scheme : 'auto';
 }
 
@@ -83,6 +90,7 @@ export function applyScheme(scheme) {
 /* Apply system theme changes while the choice is auto, and return a function
  * that stops watching. */
 export function watchScheme(scheme) {
+  // Only auto needs to react to system theme changes.
   if (scheme !== 'auto') {
     return () => {};
   }
@@ -99,8 +107,7 @@ export function watchScheme(scheme) {
 
 /* Return the next scheme in the auto, light, dark cycle. */
 export function nextScheme(scheme) {
-  const index = SCHEMES.indexOf(scheme);
-  return SCHEMES[(index + 1) % SCHEMES.length];
+  return SCHEMES[(SCHEMES.indexOf(scheme) + 1) % SCHEMES.length];
 }
 
 

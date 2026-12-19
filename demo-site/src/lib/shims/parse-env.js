@@ -14,16 +14,18 @@ function trimSpaces(input) {
 /******************************************************************************/
 
 
-/* Parse .env content with Node 24's Dotenv rules and return a key-value object. */
+/* Parse .env content with Node 24's Dotenv rules and return a key-value
+ * object. */
 export function parseEnv(input) {
   if (typeof input !== 'string') {
     throw new TypeError('The "content" argument must be of type string');
   }
 
+  // Track parsed keys in a fresh store and normalize line endings up front.
   const store = {};
-  const lines = input.replaceAll('\r', '');
-  let content = trimSpaces(lines);
+  let content = trimSpaces(input.replaceAll('\r', ''));
 
+  // Consume one assignment per pass, trimming whitespace between records.
   while (content.length > 0) {
     // Skip empty lines and comments.
     if (content[0] === '\n' || content[0] === '#') {
@@ -104,8 +106,7 @@ export function parseEnv(input) {
     }
 
     if (content[0] === "'" || content[0] === '"' || content[0] === '`') {
-      const quote = content[0];
-      const closingQuote = content.indexOf(quote, 1);
+      const closingQuote = content.indexOf(content[0], 1);
 
       if (closingQuote === -1) {
         const newline = content.indexOf('\n');
