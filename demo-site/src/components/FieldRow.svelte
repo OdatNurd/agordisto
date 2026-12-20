@@ -1,13 +1,16 @@
 <script>
   import { formatFieldValue, formatValue } from '../lib/format.js';
 
+  // `mode` chooses between loaded values and the read-only schema defaults.
   let { field, mode = 'result' } = $props();
 
   /* Classify a field source label into the badge category shown in the UI. */
   function sourceKind(source) {
+    // Non-string sources cannot be classified, so they stay neutral.
     if (typeof source !== 'string') {
       return 'other';
     }
+    // Recognize the layer prefixes, then the plain built-in labels.
     if (source.startsWith('cli:')) {
       return 'cli';
     }

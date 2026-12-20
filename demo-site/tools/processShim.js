@@ -53,6 +53,7 @@ function addPatternNames(pattern, names) {
     return;
   }
 
+  // A simple identifier binds its own name.
   if (pattern.type === 'Identifier') {
     names.add(pattern.name);
   }
@@ -64,11 +65,13 @@ function addPatternNames(pattern, names) {
     addPatternNames(pattern.left, names);
   }
   else if (pattern.type === 'ArrayPattern') {
+    // Array patterns bind every element slot.
     for (const item of pattern.elements) {
       addPatternNames(item, names);
     }
   }
   else if (pattern.type === 'ObjectPattern') {
+    // Object patterns bind the rest entry or each property value.
     for (const property of pattern.properties) {
       if (property.type === 'RestElement') {
         addPatternNames(property.argument, names);
@@ -98,9 +101,11 @@ function declareStatement(statement, scope) {
   }
   else if ((statement.type === 'FunctionDeclaration' || statement.type === 'ClassDeclaration') &&
            statement.id !== null) {
+    // Named function and class declarations introduce their own names.
     scope.names.add(statement.id.name);
   }
   else if (statement.type === 'ImportDeclaration') {
+    // Imports introduce the local names of their specifiers.
     for (const specifier of statement.specifiers) {
       scope.names.add(specifier.local.name);
     }
@@ -113,6 +118,7 @@ function declareStatement(statement, scope) {
            (statement.declaration?.type === 'FunctionDeclaration' ||
             statement.declaration?.type === 'ClassDeclaration') &&
            statement.declaration.id !== null && statement.declaration.id !== undefined) {
+    // A named default export introduces that name in the scope.
     scope.names.add(statement.declaration.id.name);
   }
 }
@@ -153,6 +159,7 @@ function scan(node, scope) {
 
   switch (node.type) {
     case 'Identifier':
+      // Only a free reference to process counts.
       return node.name === 'process' && isFree(scope, 'process');
 
     case 'Program': {
@@ -163,6 +170,7 @@ function scan(node, scope) {
     }
 
     case 'BlockStatement':
+      // Blocks create a scope for their own declarations.
       return scanBlock(node, scope);
 
     case 'VariableDeclaration':
@@ -197,6 +205,7 @@ function scan(node, scope) {
         }
       }
 
+      // Scan the body in the function scope.
       if (node.body.type === 'BlockStatement') {
         return scanBlock(node.body, functionScope);
       }
@@ -214,6 +223,7 @@ function scan(node, scope) {
       if (node.superClass !== null && scan(node.superClass, classScope) === true) {
         return true;
       }
+      // Methods and fields can reference process in keys or values.
       for (const element of node.body.body) {
         if (element.type === 'MethodDefinition' || element.type === 'PropertyDefinition') {
           if (element.computed === true && scan(element.key, classScope) === true) {
@@ -260,6 +270,7 @@ function scan(node, scope) {
 
     case 'ForInStatement':
     case 'ForOfStatement': {
+      // For-in and for-of loop declarations live in their own scope.
       const loopScope = createScope(scope);
 
       declareStatement(node.left, loopScope);
@@ -290,6 +301,7 @@ function scan(node, scope) {
     }
 
     case 'MemberExpression':
+      // Member access checks the object, and the key when computed.
       if (scan(node.object, scope) === true) {
         return true;
       }
@@ -297,6 +309,7 @@ function scan(node, scope) {
       return node.computed === true && scan(node.property, scope) === true;
 
     case 'Property':
+      // Object literal keys are references only when computed.
       if (node.computed === true && scan(node.key, scope) === true) {
         return true;
       }
@@ -305,6 +318,7 @@ function scan(node, scope) {
 
     case 'MethodDefinition':
     case 'PropertyDefinition':
+      // Class members check computed keys and their value expressions.
       if (node.computed === true && scan(node.key, scope) === true) {
         return true;
       }
@@ -312,6 +326,7 @@ function scan(node, scope) {
       return node.value !== null && node.value !== undefined && scan(node.value, scope) === true;
 
     case 'AssignmentExpression':
+      // Assignment targets can be identifiers, members or patterns.
       if (node.left.type === 'Identifier' || node.left.type === 'MemberExpression') {
         if (scan(node.left, scope) === true) {
           return true;
@@ -325,17 +340,21 @@ function scan(node, scope) {
       return scan(node.right, scope) === true;
 
     case 'LabeledStatement':
+      // Labels do not affect whether process is free.
       return scan(node.body, scope);
 
     case 'BreakStatement':
     case 'ContinueStatement':
+      // Break and continue carry no references.
       return false;
 
     case 'ImportDeclaration':
     case 'ExportAllDeclaration':
+      // Imports and export-all declarations never reference process.
       return false;
 
     case 'ExportNamedDeclaration':
+      // Named exports scan their declaration and check exported names.
       if (node.declaration !== null && node.declaration !== undefined &&
           scan(node.declaration, scope) === true) {
         return true;
@@ -351,12 +370,14 @@ function scan(node, scope) {
       return false;
 
     case 'ExportDefaultDeclaration':
+      // Default exports scan their declaration expression.
       return scan(node.declaration, scope);
 
     case 'ObjectPattern':
     case 'ArrayPattern':
     case 'RestElement':
     case 'AssignmentPattern':
+      // Patterns only reference process through computed keys or defaults.
       return scanPattern(node, scope);
 
     default:
@@ -420,15 +441,19 @@ function scanPattern(pattern, scope) {
 
   switch (pattern.type) {
     case 'Identifier':
+      // Binding identifiers themselves are not references.
       return false;
 
     case 'AssignmentPattern':
+      // Default values can reference process.
       return scanPattern(pattern.left, scope) === true || scan(pattern.right, scope) === true;
 
     case 'RestElement':
+      // Rest patterns recurse into their inner pattern.
       return scanPattern(pattern.argument, scope);
 
     case 'ArrayPattern':
+      // Array slots can hold nested binding patterns.
       for (const item of pattern.elements) {
         if (scanPattern(item, scope) === true) {
           return true;
@@ -456,6 +481,7 @@ function scanPattern(pattern, scope) {
       return false;
 
     case 'MemberExpression':
+      // Member expressions can appear in assignment targets.
       return scan(pattern, scope);
 
     default:
@@ -469,13 +495,8 @@ function scanPattern(pattern, scope) {
 
 /* Parse source code and report whether it has a free reference to `process`. */
 function referencesProcess(code) {
-  const ast = parseAst(code);
-  const root = createScope(null);
-
-  // Seed the root scope with top-level declarations before scanning.
-  declareStatements(ast.body, root);
-
-  return scan(ast.body, root);
+  // Scan from the Program node so top-level declarations seed the root scope.
+  return scan(parseAst(code), null);
 }
 
 

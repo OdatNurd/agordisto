@@ -18,6 +18,7 @@
 <script>
   import { untrack } from 'svelte';
 
+  // Props keep the editor controlled by the parent; defaults cover simple uses.
   let {
     value = '',
     language = 'json5',
@@ -28,11 +29,16 @@
     onChange = () => {},
   } = $props();
 
+  // Give each editor unique label and hint ids so aria references stay
+  // distinct when several editors share a page.
   const uid = $props.id();
   const labelId = `${uid}-label`;
   const hintId = `${uid}-hint`;
+  // A snippet hint counts as a hint even when the plain text is empty.
   const hasHint = $derived(hint !== '' || hintContent !== null);
 
+  // `phase` swaps from the simple textarea to the full editor once the runtime
+  // loads. `failed` keeps the textarea in place if loading or creation fails.
   let runtime = $state(null);
   let phase = $state('fallback');
   let failed = $state(false);
@@ -40,6 +46,8 @@
   let fallback = $state(null);
   let mounted = $state(false);
   let editor = null;
+  // `pendingFocus` carries the textarea selection across the swap to the full
+  // editor.
   let pendingFocus = null;
 
   /* Forward editor text changes to the bound change callback. */
@@ -90,6 +98,8 @@
     };
   });
 
+  // Wait for the runtime chunk, then swap in the full editor unless loading or
+  // creation failed.
   $effect(() => {
     if (runtime === null || phase !== 'fallback' || failed === true) {
       return;
@@ -100,6 +110,8 @@
     phase = 'editor';
   });
 
+  // Create the full editor when both the runtime chunk and the host element
+  // exist, then destroy it when the effect reruns or unmounts.
   $effect(() => {
     const module = runtime;
     const parent = host;
@@ -123,12 +135,14 @@
       });
     }
     catch {
+      // Fall back to the textarea if the editor cannot be created.
       failed = true;
       phase = 'fallback';
       pendingFocus = null;
       return;
     }
 
+    // Keep the handle so later effects can sync props and destroy the editor.
     editor = nextEditor;
     mounted = true;
     const focus = pendingFocus;
@@ -143,6 +157,7 @@
       nextEditor.scrollTo(focus.scrollTop);
     }
 
+    // Tear the editor down when this effect reruns or the component unmounts.
     return () => {
       nextEditor.destroy();
       if (editor === nextEditor) {
@@ -151,6 +166,7 @@
     };
   });
 
+  // Push prop changes into the mounted editor without rebuilding it.
   $effect(() => {
     // Read both props before the guard so this effect tracks them even while
     // the editor is not mounted yet.

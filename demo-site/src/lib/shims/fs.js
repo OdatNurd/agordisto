@@ -26,6 +26,7 @@ export function setFiles(entries = {}) {
   files.clear();
   byBasename.clear();
 
+  // Load each provided entry into the lookup maps.
   for (const [name, content] of Object.entries(entries)) {
     // Nullish entries are treated as absent from the virtual filesystem.
     if (content !== undefined && content !== null) {

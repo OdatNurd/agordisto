@@ -1,8 +1,10 @@
 <script>
   import { docsHtml, docsToc } from 'virtual:readme-docs';
 
+  // `open` mirrors the dialog state; `onClose` fires when the dialog hides.
   let { open = false, onClose = () => {} } = $props();
 
+  // The rendered README article, used as the scroll target container.
   let docsContent = null;
 
   /* Close only for the dialog's own hide event, not for a nested component's
@@ -13,23 +15,31 @@
     }
   }
 
+
+  /****************************************************************************/
+
+
   /* Scroll to a README heading when an internal section link is clicked. */
   function handleContentClick(event) {
+    // Handle only in-page links; other links keep their normal behavior.
     const link = event.target.closest('a[href^="#"]');
     if (link === null) {
       return;
     }
 
+    // Decode the fragment so ids with spaces or Unicode still match.
     const id = decodeURIComponent(link.getAttribute('href').slice(1));
     if (id === '') {
       return;
     }
 
+    // Find the heading; CSS.escape keeps unusual ids valid as selectors.
     const target = docsContent?.querySelector(`#${CSS.escape(id)}`);
     if (target === null || target === undefined) {
       return;
     }
 
+    // Stop the browser jump and scroll the article straight to the heading.
     event.preventDefault();
     target.scrollIntoView({ block: 'start' });
   }

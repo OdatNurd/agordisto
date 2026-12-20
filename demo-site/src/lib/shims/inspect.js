@@ -1,3 +1,6 @@
+/******************************************************************************/
+
+
 const customInspectSymbol = Symbol.for('nodejs.util.inspect.custom');
 const identifierPattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const kObjectType = 0;
@@ -35,6 +38,7 @@ function quoteString(value) {
 /* Truncate a long string and add Node's remaining-character note before
  * quoting it. */
 function formatString(value, ctx) {
+  // Keep the text in a local buffer and add a suffix when it gets cut.
   let text = value;
   let trailer = '';
 
@@ -109,6 +113,7 @@ function isBelowBreakLength(ctx, output, start, base) {
     }
   }
 
+  // The line fits only when the prefix does not contain a newline.
   return base === '' || base.includes('\n') === false;
 }
 
@@ -119,6 +124,7 @@ function isBelowBreakLength(ctx, output, start, base) {
 /* Group array entries into columns the same way Node does when compact is a
  * number and the array has enough entries. */
 function groupArrayElements(ctx, output, value) {
+  // Measure entries before deciding whether a column layout makes sense.
   let totalLength = 0;
   let maxLength = 0;
   let outputLength = output.length;
@@ -128,6 +134,7 @@ function groupArrayElements(ctx, output, value) {
     outputLength -= 1;
   }
 
+  // Each column entry reserves space for a comma and a space.
   const separatorSpace = 2;
   const dataLen = new Array(outputLength);
 
@@ -158,6 +165,7 @@ function groupArrayElements(ctx, output, value) {
       15
     );
 
+    // One column has no layout advantage over the normal flat line.
     if (columns <= 1) {
       return output;
     }
@@ -252,6 +260,7 @@ function reduceToSingleString(ctx, output, base, braces, extrasType, level, valu
       }
     }
 
+    // Fall back to one entry per line with nested indentation.
     const indentation = `\n${' '.repeat(ctx.indentationLvl)}`;
     return `${base ? `${base} ` : ''}${braces[0]}${indentation}  ` +
       `${output.join(`,${indentation}  `)}${indentation}${braces[1]}`;
@@ -281,6 +290,7 @@ function formatProperty(ctx, object, level, key, isArray) {
   // object properties that overflow the break length move to the next line.
   const diff = ctx.compact !== true || isArray === true ? 2 : 3;
   ctx.indentationLvl += diff;
+  // Objects normally put a space after the colon before the value.
   let extra = ' ';
   const value = layout(object[key], level + 1, ctx);
 
@@ -376,6 +386,7 @@ function layout(entry, level, ctx) {
       return '[Map]';
     }
 
+    // Track the Map while its entries render so cycles stop here.
     ctx.seen.add(entry);
     ctx.currentDepth = level + 1;
     ctx.indentationLvl += 2;
@@ -407,6 +418,7 @@ function layout(entry, level, ctx) {
       return '[Set]';
     }
 
+    // Like Map, track the Set so a value that points back is circular.
     ctx.seen.add(entry);
     ctx.currentDepth = level + 1;
     ctx.indentationLvl += 2;
@@ -468,9 +480,9 @@ function layout(entry, level, ctx) {
     return isArray === true ? '[Array]' : '[Object]';
   }
 
+  // Track the object while its contents render so cycles stop here.
   ctx.seen.add(entry);
   ctx.currentDepth = level + 1;
-  let rendered;
 
   // Arrays render slots up to the cap; objects render keys and symbols.
   if (isArray === true) {
@@ -487,9 +499,7 @@ function layout(entry, level, ctx) {
     }
 
     ctx.seen.delete(entry);
-    rendered = reduceToSingleString(ctx, items, '', ['[', ']'], kArrayType, level, entry);
-
-    return rendered;
+    return reduceToSingleString(ctx, items, '', ['[', ']'], kArrayType, level, entry);
   }
 
   // Render own enumerable string keys in normal property order.
@@ -498,16 +508,17 @@ function layout(entry, level, ctx) {
     entries.push(formatProperty(ctx, entry, level, key, false));
   }
 
+  // Symbol keys render after string keys with the same extra indent.
   for (const symbol of symbols) {
     ctx.indentationLvl += 2;
-    // Render while the extra indent is active, before restoring it.
     const value = layout(entry[symbol], level + 1, ctx);
 
     ctx.indentationLvl -= 2;
     entries.push(`[${symbol.toString()}]: ${value}`);
   }
 
-  rendered = reduceToSingleString(ctx, entries, '', [`${prefix}{`, '}'], kObjectType, level, entry);
+  // Join the rendered entries with the object braces and type prefix.
+  const rendered = reduceToSingleString(ctx, entries, '', [`${prefix}{`, '}'], kObjectType, level, entry);
   ctx.seen.delete(entry);
 
   return rendered;

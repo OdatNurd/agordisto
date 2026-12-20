@@ -3,16 +3,23 @@
 
   import { CONSOLE_HINT_USAGES } from '../lib/api-names.js';
 
+  // `resetKey` changes when inputs change and `clearKey` changes after a worker
+  // restart; both drive the effects below.
   let { ready = false, evaluate, resetKey = 0, clearKey = 0 } = $props();
 
+  // `entries` is the visible log. `history` holds submitted commands for the
+  // up/down keys; `historyIndex` is -1 when the field is not browsing, and
+  // `draft` keeps unsent text until browsing ends.
   let expression = $state('');
   let entries = $state([]);
   let history = [];
   let historyIndex = -1;
+  // `pendingExpression` shows the command while its reply is in flight.
   let pending = $state(false);
   let pendingExpression = $state('');
   let draft = '';
   let nextId = 1;
+  // Element references for scrolling the log and clearing the field.
   let logElement = $state(null);
   let inputElement = $state(null);
 
@@ -28,6 +35,7 @@
     if (inputElement !== null) {
       inputElement.value = '';
     }
+    // Start history browsing fresh; the history list itself stays.
     resetBrowsing();
   });
 
@@ -51,10 +59,12 @@
   /* Submit one console expression, show a pending row, and append the reply
    * unless a reset invalidated this request. */
   async function submit(override) {
+    // Ignore submits until the panel is ready or while a request is running.
     if (ready !== true || pending === true) {
       return;
     }
 
+    // Blank expressions have nothing to evaluate.
     const text = (typeof override === 'string' ? override : expression).trim();
     if (text === '') {
       return;
@@ -63,6 +73,7 @@
     // Snapshot the reset key so replies from before a reset can be ignored.
     const keyAtStart = resetKey;
 
+    // Show the pending row right away, and end any history browsing.
     pending = true;
     pendingExpression = text;
     resetBrowsing();
@@ -96,6 +107,7 @@
       return;
     }
 
+    // Replace the pending row with the reply using the captured expression.
     pending = false;
     pendingExpression = '';
     entries = [
@@ -114,6 +126,7 @@
       history = [...history, text];
     }
 
+    // Scroll to the new reply once Svelte renders it.
     await scrollLog();
   }
 
@@ -130,6 +143,7 @@
   /* Step backward or forward through submitted history and restore the draft
    * after the newest entry. */
   function stepHistory(direction, currentValue) {
+    // Nothing to browse until a command has been submitted.
     if (history.length === 0) {
       return false;
     }
@@ -148,6 +162,7 @@
       return true;
     }
 
+    // Already back at the draft, so Down has nowhere to go.
     if (historyIndex === -1) {
       return false;
     }
@@ -180,6 +195,7 @@
       return;
     }
 
+    // Enter submits the field from any history position.
     if (event.key === 'Enter') {
       event.preventDefault();
       // A pending request ignores extra Enter presses.

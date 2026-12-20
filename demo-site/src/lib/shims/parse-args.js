@@ -14,6 +14,7 @@ const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key
 /* Return an own property value from an object, or undefined when it is
  * missing. */
 function objectGetOwn(object, prop) {
+  // Only read values that the object owns itself.
   return hasOwn(object, prop) ? object[prop] : undefined;
 }
 
@@ -23,10 +24,12 @@ function objectGetOwn(object, prop) {
 
 /* Return a property from an option definition when that option exists. */
 function optionsGetOwn(options, longOption, prop) {
+  // Missing options have no properties to read.
   if (hasOwn(options, longOption)) {
     return objectGetOwn(options[longOption], prop);
   }
 
+  // An unknown option has no metadata.
   return undefined;
 }
 
@@ -77,12 +80,14 @@ const isLongOptionAndValue = arg =>
 /* Return the long option name for a short option character, or the character
  * itself. */
 function findLongOptionForShort(shortOption, options) {
+  // Match the short flag against every option definition.
   for (const [longOption, optionConfig] of Object.entries(options)) {
     if (objectGetOwn(optionConfig, 'short') === shortOption) {
       return longOption;
     }
   }
 
+  // Unknown short flags keep the character as their option name.
   return shortOption;
 }
 
@@ -92,6 +97,7 @@ function findLongOptionForShort(shortOption, options) {
 
 /* Report whether an argument is a group of short boolean options. */
 function isShortOptionGroup(arg, options) {
+  // A short group needs a dash and at least two characters after it.
   if (arg.length <= 2 || arg[0] !== '-' || arg[1] === '-') {
     return false;
   }
@@ -108,6 +114,7 @@ function isShortOptionGroup(arg, options) {
 
 /* Report whether an argument is a short option with an attached value. */
 function isShortOptionAndValue(arg, options) {
+  // An attached value needs extra characters after the dash.
   if (arg.length <= 2 || arg[0] !== '-' || arg[1] === '-') {
     return false;
   }
@@ -124,6 +131,7 @@ function isShortOptionAndValue(arg, options) {
 
 /* Split raw argument strings into option, positional and terminator tokens. */
 function argsToTokens(args, options) {
+  // Track tokens and the source argument index across group expansion.
   const tokens = [];
   let index = -1;
   let groupCount = 0;
@@ -131,6 +139,7 @@ function argsToTokens(args, options) {
   const remainingArgs = args.slice();
 
   while (remainingArgs.length > 0) {
+    // Take the next argument and peek at the one after it.
     const arg = remainingArgs.shift();
     const nextArg = remainingArgs[0];
 
@@ -165,6 +174,7 @@ function argsToTokens(args, options) {
         inlineValue = false;
       }
 
+      // Record the option and step past a separate value when one was read.
       tokens.push({ kind: 'option', name: longOption, rawName: arg, index, value, inlineValue });
       if (value !== null && value !== undefined) {
         index += 1;
@@ -177,6 +187,7 @@ function argsToTokens(args, options) {
       // Expand a short group into separate flags; a string option takes the
       // rest of the group as its value.
       const expanded = [];
+      // Walk the flags in the group and stop after a string flag.
       for (let position = 1; position < arg.length; position += 1) {
         const shortOption = arg[position];
         const longOption = findLongOptionForShort(shortOption, options);
@@ -190,6 +201,7 @@ function argsToTokens(args, options) {
         }
       }
 
+      // Requeue the derived flags ahead of the remaining arguments.
       remainingArgs.unshift(...expanded);
       groupCount = expanded.length;
       continue;
@@ -219,6 +231,7 @@ function argsToTokens(args, options) {
         inlineValue = false;
       }
 
+      // Record the option and step past a separate value when one was read.
       tokens.push({ kind: 'option', name: longOption, rawName: arg, index, value, inlineValue });
       if (value !== null && value !== undefined) {
         index += 1;
@@ -254,6 +267,7 @@ function argsToTokens(args, options) {
 /* Store one parsed option token in the result values, handling negatives and
  * repeats. */
 function storeOption(token, options, values, allowNegative) {
+  // Copy the token fields because negative flags rewrite both of them.
   let longOption = token.name;
   let optionValue = token.value;
 
@@ -292,7 +306,8 @@ function storeOption(token, options, values, allowNegative) {
 function checkOptionUsage(config, token) {
   let tokenName = token.name;
 
-  // A negative flag is valid only when its positive boolean counterpart exists.
+  // A missing definition is either a negative flag or an unknown option.
+  // A negative flag is valid only when its positive boolean exists.
   if (hasOwn(config.options, tokenName) === false) {
     if (config.allowNegative === true && tokenName.startsWith('no-')) {
       tokenName = tokenName.slice(3);
@@ -349,6 +364,7 @@ function checkOptionLikeValue(token) {
 
 /* Check the shape of the options table before parsing. */
 function validateOptions(options) {
+  // Reject a missing or non-object options table before reading keys.
   if (options === null || typeof options !== 'object' || Array.isArray(options) === true) {
     throw new TypeError('The "options" argument must be of type object');
   }
@@ -365,6 +381,7 @@ function validateOptions(options) {
       throw new TypeError(`The "options.${longOption}.type" argument must be one of: string, boolean`);
     }
 
+    // A short flag, when present, must be a single character.
     if (hasOwn(optionConfig, 'short')) {
       const shortOption = optionConfig.short;
 
@@ -377,6 +394,7 @@ function validateOptions(options) {
       }
     }
 
+    // The multiple flag must be a boolean when present.
     if (hasOwn(optionConfig, 'multiple') && typeof optionConfig.multiple !== 'boolean') {
       throw new TypeError(`The "options.${longOption}.multiple" argument must be of type boolean`);
     }
@@ -415,6 +433,7 @@ function validateOptions(options) {
 /* Parse command line arguments with the subset of Node 24's util.parseArgs
  * rules that the library needs. */
 export function parseArgs(config = {}) {
+  // The config object is required before any field can be read.
   if (config === null || typeof config !== 'object') {
     throw new TypeError('The "config" argument must be of type object');
   }
@@ -459,6 +478,7 @@ export function parseArgs(config = {}) {
   const result = { values, positionals };
 
   if (returnTokens === true) {
+    // Tokens are optional; values and positionals always come back.
     result.tokens = tokens;
   }
 
@@ -473,10 +493,12 @@ export function parseArgs(config = {}) {
       storeOption(token, options, values, allowNegative);
     }
     else if (token.kind === 'positional') {
+      // Stop on a positional value when the config does not allow any.
       if (allowPositionals === false) {
         throw new Error(`Unexpected argument '${token.value}'. This command does not take positional arguments`);
       }
 
+      // Positionals keep their command-line order.
       positionals.push(token.value);
     }
   }

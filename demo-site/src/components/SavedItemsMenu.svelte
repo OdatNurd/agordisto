@@ -1,4 +1,6 @@
 <script>
+  // Callbacks report menu actions to App; the menu owns only its dialog state
+  // and rename field reference.
   let {
     items = [],
     samples = [],
@@ -13,17 +15,20 @@
     onDelete = () => {},
   } = $props();
 
+  // Dialog flags and the rename field are local to this menu.
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
   let renameInput = null;
 
   /* Handle dropdown selections for saved items, examples, and menu commands. */
   function handleSelect(event) {
+    // Ignore events that do not carry a selected menu item.
     const selected = event.detail?.item;
     if (selected === undefined || selected === null) {
       return;
     }
 
+    // Menu values carry a prefix so ids, examples, and commands stay distinct.
     const value = typeof selected.value === 'string' ? selected.value : '';
     if (value.startsWith('item:')) {
       const id = value.slice(5);
@@ -36,6 +41,7 @@
       return;
     }
 
+    // Examples carry the example kind after their prefix.
     if (value.startsWith('example:')) {
       onLoadExample(value.slice(8));
       return;
@@ -57,10 +63,12 @@
         break;
 
       case 'clear':
+        // Clear starts a fresh untitled item in the workspace.
         onClear();
         break;
 
       case 'delete':
+        // Deletion asks for confirmation in the dialog below.
         deleteOpen = true;
         break;
     }
@@ -72,6 +80,7 @@
 
   /* Apply a trimmed rename value when not empty, then close the dialog. */
   function confirmRename() {
+    // Trim the field and ignore an empty name, which leaves the old name.
     const name = typeof renameInput?.value === 'string' ? renameInput.value.trim() : '';
     if (name !== '') {
       onRename(name);
@@ -83,6 +92,7 @@
 
   /* Submit the rename dialog when Enter is pressed in the name field. */
   function handleRenameKey(event) {
+    // Enter confirms here instead of refreshing or adding a character.
     if (event.key === 'Enter') {
       event.preventDefault();
       confirmRename();
@@ -91,6 +101,7 @@
 
   /* Focus and select the rename field when its dialog finishes opening. */
   function focusRename() {
+    // Select the current name so typing replaces it.
     if (renameInput !== null) {
       renameInput.focus();
       renameInput.select();
@@ -99,6 +110,7 @@
 
   /* Close the delete dialog and remove the active saved item. */
   function confirmDelete() {
+    // Close first so the menu returns to the page before the item disappears.
     deleteOpen = false;
     onDelete();
   }

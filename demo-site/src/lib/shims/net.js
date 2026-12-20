@@ -13,6 +13,7 @@ function isIPv4(value) {
     return false;
   }
 
+  // Check each octet for the exact decimal form and range.
   for (const part of parts) {
     // Reject leading zeroes and numbers above 255.
     if (/^(?:0|[1-9][0-9]{0,2})$/.test(part) === false) {
@@ -56,6 +57,7 @@ function isIPv6(value) {
     address = address.slice(0, zoneStart);
   }
 
+  // An address with only a zone is not valid.
   if (address.length === 0) {
     return false;
   }
@@ -78,10 +80,12 @@ function isIPv6(value) {
   // Count the 16-bit groups on one side of an IPv6 address. An IPv4 tail is
   // allowed there when allowIPv4 is true.
   const readParts = (text, allowIPv4) => {
+    // An empty side of '::' has no groups to count.
     if (text === '') {
       return [];
     }
 
+    // Count groups on this side, with an optional IPv4 tail on the right.
     const parts = text.split(':');
     let groups = 0;
 
@@ -101,6 +105,7 @@ function isIPv6(value) {
         return null;
       }
       else {
+        // A valid hex group counts as one 16-bit group.
         groups += 1;
       }
     }
@@ -136,6 +141,7 @@ export function isIP(value) {
     return 0;
   }
 
+  // Try IPv4 first, then IPv6, and report 0 when neither matches.
   if (isIPv4(value) === true) {
     return 4;
   }

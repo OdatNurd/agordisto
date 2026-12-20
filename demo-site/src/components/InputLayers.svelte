@@ -3,6 +3,8 @@
   import CodeEditor from './CodeEditor.svelte';
   import FieldRow from './FieldRow.svelte';
 
+  // Bound props flow back to App; the rest are read-only inputs from the
+  // current result.
   let {
     activeTab = $bindable('cli'),
     envRows = $bindable(),
@@ -19,16 +21,20 @@
     schemaReady = false,
   } = $props();
 
+  // The selected format supplies the editor language, file label, and parser
+  // extension that must be registered.
   const currentFormat = $derived(FORMATS[configFormatFor(configFormat)]);
 
   const configLanguage = $derived(currentFormat.editorLanguage);
   const parserExtension = $derived(currentFormat.parserExtension ?? '');
+  // Warn when the config editor needs a parser the schema has not registered.
   const missingParser = $derived(
     schemaReady === true &&
     configEnabled === true &&
     parserExtension !== '' &&
     registeredParsers.includes(parserExtension) === false
   );
+  // Count preview tokens only when the preview has loaded.
   const cliCountText = $derived(
     cliPreview === null
       ? ''
@@ -41,6 +47,7 @@
    * Listen to the inner input directly so the CLI preview and environment rows
    * refresh while the user types. */
   function liveInput(node, onValue) {
+    // Keep the callback current without rebinding the listener.
     let current = onValue;
     let inner = null;
     const handleInput = () => current(inner?.value ?? node.value);
@@ -59,6 +66,7 @@
     // Attach again once the custom element finishes its first render.
     node.updateComplete?.then(attach);
 
+    // Svelte calls update when the callback changes and destroy on unmount.
     return {
       update(next) {
         current = next;

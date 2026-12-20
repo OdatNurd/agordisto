@@ -3,6 +3,8 @@
   import ConsolePanel from './ConsolePanel.svelte';
   import FieldRow from './FieldRow.svelte';
 
+  // The panel renders one engine outcome; the console props are passed through
+  // to the console tab unchanged.
   let {
     result = null,
     schemaError = null,
@@ -17,13 +19,16 @@
     consoleClearKey = 0,
   } = $props();
 
+  // Local view state for the selected result tab.
   let activeTab = $state('fields');
 
+  // Alerts cover a schema error, a failed result, or warnings from a good run.
   let hasAlerts = $derived(
     schemaError !== null ||
     (result !== null && (result.ok === false || result.warnings.length > 0))
   );
 
+  // A failed result with no detailed list still counts as one error.
   let errorCount = $derived(
     result !== null && result.ok === false
       ? Math.max(1, result.error?.errors?.length ?? 0)

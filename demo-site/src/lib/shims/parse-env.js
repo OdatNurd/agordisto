@@ -3,10 +3,7 @@
 
 /* Remove leading and trailing spaces, tabs and newlines. */
 function trimSpaces(input) {
-  if (input.length === 0) {
-    return '';
-  }
-
+  // Trim only spaces, tabs and newlines, not every Unicode space.
   return input.replace(/^[ \t\n]+/, '').replace(/[ \t\n]+$/, '');
 }
 
@@ -46,7 +43,9 @@ export function parseEnv(input) {
       }
     }
 
+    // A line without '=' is invalid, so skip it when a newline follows.
     if (equalsOrNewline === -1 || content[equalsOrNewline] === '\n') {
+      // Drop the bad line and keep parsing the rest of the text.
       if (equalsOrNewline !== -1) {
         content = trimSpaces(content.slice(equalsOrNewline + 1));
         continue;
@@ -55,6 +54,7 @@ export function parseEnv(input) {
       break;
     }
 
+    // Split the key from the value text before examining the value.
     let key = trimSpaces(content.slice(0, equalsOrNewline));
     content = content.slice(equalsOrNewline + 1);
 
@@ -64,6 +64,7 @@ export function parseEnv(input) {
       continue;
     }
 
+    // Trim spaces before quote handling so the quote check is accurate.
     content = trimSpaces(content);
 
     // Skip lines with an empty key after trimming spaces.
@@ -76,6 +77,7 @@ export function parseEnv(input) {
       key = trimSpaces(key.slice(7));
     }
 
+    // The text ended right after the key, so the value is empty.
     if (content.length === 0) {
       store[key] = '';
       break;
@@ -89,12 +91,14 @@ export function parseEnv(input) {
         let value = content.slice(1, closingQuote);
         let position = 0;
 
+        // Replace each escape and move past the inserted newline.
         while ((position = value.indexOf('\\n', position)) !== -1) {
           value = `${value.slice(0, position)}\n${value.slice(position + 2)}`;
           position += 1;
         }
 
         store[key] = value;
+        // Continue with the line after the closing quote.
         const newline = content.indexOf('\n', closingQuote + 1);
         content = newline === -1 ? '' : content.slice(newline + 1);
 
@@ -105,9 +109,11 @@ export function parseEnv(input) {
       // matching the C++ control flow.
     }
 
+    // Other quote styles keep their text until the matching quote or line end.
     if (content[0] === "'" || content[0] === '"' || content[0] === '`') {
       const closingQuote = content.indexOf(content[0], 1);
 
+      // No closing quote means the value stops at the newline or EOF.
       if (closingQuote === -1) {
         const newline = content.indexOf('\n');
         if (newline !== -1) {
@@ -120,6 +126,7 @@ export function parseEnv(input) {
         }
       }
       else {
+        // A closed quote ends the value; continue on the next line.
         store[key] = content.slice(1, closingQuote);
         const newline = content.indexOf('\n', closingQuote + 1);
 
@@ -129,31 +136,22 @@ export function parseEnv(input) {
       }
     }
     else {
+      // Unquoted values run to the newline, or to the end of the text.
       const newline = content.indexOf('\n');
-      if (newline !== -1) {
-        let value = content.slice(0, newline);
-        const hash = value.indexOf('#');
+      let value = newline === -1 ? content : content.slice(0, newline);
 
-        if (hash !== -1) {
-          value = value.slice(0, hash);
-        }
+      // Drop a trailing comment and trim spaces around the value.
+      const hash = value.indexOf('#');
 
-        store[key] = trimSpaces(value);
-        content = content.slice(newline + 1);
+      if (hash !== -1) {
+        value = value.slice(0, hash);
       }
-      else {
-        let value = content;
-        const hash = value.indexOf('#');
 
-        if (hash !== -1) {
-          value = value.slice(0, hash);
-        }
-
-        store[key] = trimSpaces(value);
-        content = '';
-      }
+      store[key] = trimSpaces(value);
+      content = newline === -1 ? '' : content.slice(newline + 1);
     }
 
+    // Trim spaces between the current record and the next one.
     content = trimSpaces(content);
   }
 

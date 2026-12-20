@@ -6,6 +6,7 @@
  *
  * A Windows drive prefix is skipped when the caller passes hasDriveLetter. */
 export function extname(path, isSeparator, hasDriveLetter = false) {
+  // Track the last segment, its final dot and whether it looks like a dotfile.
   let start = 0;
   let startPart = 0;
   let startDot = -1;
@@ -34,6 +35,7 @@ export function extname(path, isSeparator, hasDriveLetter = false) {
       continue;
     }
 
+    // Record the end of the last segment on the first non-separator.
     if (end === -1) {
       matchedSlash = false;
       end = index + 1;
@@ -49,6 +51,7 @@ export function extname(path, isSeparator, hasDriveLetter = false) {
       }
     }
     else if (startDot !== -1) {
+      // A non-dot character after a dot means it is not a dotfile prefix.
       preDotState = -1;
     }
   }
@@ -59,6 +62,7 @@ export function extname(path, isSeparator, hasDriveLetter = false) {
     return '';
   }
 
+  // The extension runs from the final dot to the end of the last segment.
   return path.slice(startDot, end);
 }
 

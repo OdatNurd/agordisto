@@ -14,6 +14,7 @@ const DOT = 46;
 
 /* Throw a TypeError when a path argument is not a string. */
 function assertString(value, name) {
+  // Path arguments must be text in every exported helper.
   if (typeof value !== 'string') {
     throw new TypeError(`The "${name}" argument must be of type string`);
   }
@@ -26,6 +27,7 @@ function assertString(value, name) {
 /* Normalize a slash-separated path for the posix shim, keeping above-root
  * parts only when allowed. */
 function normalizePosix(input, allowAboveRoot) {
+  // Remember the leading slash and collect normalized path segments.
   const absolute = input.startsWith('/');
   const output = [];
 
@@ -66,10 +68,12 @@ function normalizePosix(input, allowAboveRoot) {
  * an empty result. */
 export function normalize(path) {
   assertString(path, 'path');
+  // An empty path is the current directory.
   if (path.length === 0) {
     return '.';
   }
 
+  // Remember a trailing slash before normalization can remove it.
   const trailingSlash = path.endsWith('/');
   let normalized = normalizePosix(path, true);
 
@@ -92,6 +96,7 @@ export function normalize(path) {
 /* Report whether a posix path starts with a slash. */
 export function isAbsolute(path) {
   assertString(path, 'path');
+  // A leading slash is the only absolute marker on posix.
   return path.length > 0 && path.startsWith('/');
 }
 
@@ -102,6 +107,7 @@ export function isAbsolute(path) {
 /* Resolve posix path parts from right to left against the demo working
  * directory. */
 export function resolve(...paths) {
+  // Collect the path from right to left and note when a piece anchors it.
   let resolvedPath = '';
   let resolvedAbsolute = false;
 
@@ -112,21 +118,24 @@ export function resolve(...paths) {
 
     assertString(value, index >= 0 ? 'paths' : 'cwd');
 
+    // Empty arguments add nothing to the path.
     if (value.length === 0) {
       continue;
     }
 
+    // Prepend the piece so later arguments stay on the right.
     resolvedPath = resolvedPath.length === 0 ? value : `${value}/${resolvedPath}`;
     resolvedAbsolute = value.startsWith('/');
   }
 
   // Normalize the combined path, keeping leading '..' only when relative.
   const output = normalizePosix(resolvedPath, resolvedAbsolute === false);
-  if (resolvedAbsolute === true) {
-    return output.length > 0 ? output : '/';
+  if (output.length > 0) {
+    return output;
   }
 
-  return output.length > 0 ? output : '.';
+  // Absolute paths keep '/' as a fallback; relative paths use '.'.
+  return resolvedAbsolute === true ? '/' : '.';
 }
 
 
@@ -135,18 +144,19 @@ export function resolve(...paths) {
 
 /* Join posix path parts and normalize the result. */
 export function join(...paths) {
-  let joined = '';
+  const parts = [];
 
-  // Validate each part and stitch non-empty pieces together with slashes.
+  // Validate each part and collect non-empty pieces for the join.
   for (const value of paths) {
     assertString(value, 'paths');
 
     if (value.length > 0) {
-      joined = joined.length === 0 ? value : `${joined}/${value}`;
+      parts.push(value);
     }
   }
 
-  return normalize(joined.length > 0 ? joined : '.');
+  // An empty join becomes '.' before it is normalized.
+  return normalize(parts.length > 0 ? parts.join('/') : '.');
 }
 
 
@@ -156,6 +166,7 @@ export function join(...paths) {
 /* Return the extension of a posix path. */
 export function extname(path) {
   assertString(path, 'path');
+  // Forward the separator test so only '/' splits a posix path.
   return sharedExtname(path, char => char === '/');
 }
 
@@ -166,14 +177,17 @@ export function extname(path) {
 /* Split a posix path into root, directory, base, extension and name. */
 export function parse(path) {
   assertString(path, 'path');
+  // An empty path has no parts.
   if (path.length === 0) {
     return { root: '', dir: '', base: '', ext: '', name: '' };
   }
 
+  // Record whether the path is rooted and where the final scan starts.
   const absolute = path.charCodeAt(0) === SLASH;
   const root = absolute === true ? '/' : '';
   const start = absolute === true ? 1 : 0;
 
+  // Track the final segment and dot state while scanning backwards.
   let startDot = -1;
   let startPart = 0;
   let end = -1;
@@ -193,11 +207,13 @@ export function parse(path) {
       continue;
     }
 
+    // Record the end of the last segment on the first non-slash.
     if (end === -1) {
       matchedSlash = false;
       end = index + 1;
     }
 
+    // Track whether a final dot starts a dotfile or follows another dot.
     if (code === DOT) {
       if (startDot === -1) {
         startDot = index;
@@ -207,10 +223,12 @@ export function parse(path) {
       }
     }
     else if (startDot !== -1) {
+      // A non-dot after a dot means it is not a dotfile prefix.
       preDotState = -1;
     }
   }
 
+  // Skip the leading slash when the base part starts at the root.
   const baseStart = startPart === 0 && absolute === true ? 1 : startPart;
   let base = '';
   let ext = '';

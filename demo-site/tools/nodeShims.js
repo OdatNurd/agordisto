@@ -29,13 +29,16 @@ export function nodeShims() {
     // Map a supported node:* module ID to its shim file, reject an unknown
     // node:* module ID, and leave every other import unchanged.
     resolveId(id) {
+      // A registered shim maps to its file; unknown node:* modules error.
       const file = shimFiles[id] ?? (id.startsWith('node:') === false ? null : undefined);
       if (file === undefined) {
         this.error(`No browser shim is registered for ${id}`);
       }
       if (file === null) {
+        // Leave non-node imports for the other plugins.
         return null;
       }
+      // Point the import at the matching file in the shims folder.
       return path.join(shimsDirectory, file);
     },
   };
