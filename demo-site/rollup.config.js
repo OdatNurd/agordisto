@@ -238,7 +238,7 @@ const clientBuild = {
     emitStatic(path.join(here, 'static')),
     htmlEntry(),
     replaceConstants(),
-    readmeDocs({ readmePath: path.join(repositoryRoot, 'README.md') }),
+    readmeDocs(),
     sharedProcessShim(path.resolve(here, '../lib')),
     svelte({ emitCss: false }),
     nodeShims(),

@@ -497,14 +497,6 @@ wa-dialog.docs-dialog::part(title) {
   font-size: var(--wa-font-size-s);
 }
 
-.docs-content a {
-  color: var(--wa-color-text-link);
-}
-
-.docs-content a:hover {
-  text-decoration: underline;
-}
-
 .docs-content strong {
   font-weight: var(--wa-font-weight-bold);
 }
@@ -653,9 +645,16 @@ wa-dialog.docs-dialog::part(title) {
   flex-direction: column;
   gap: var(--wa-space-xs);
   max-block-size: calc(100vh - 12rem);
-  overflow-y: auto;
   padding-inline-start: var(--wa-space-m);
   border-inline-start: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+}
+
+.docs-toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: var(--wa-space-xs);
 }
 
 .docs-toc-title {
@@ -666,10 +665,46 @@ wa-dialog.docs-dialog::part(title) {
   text-transform: uppercase;
 }
 
+/* Round button that jumps back to the top of the README. The table of
+ * contents holds it on wide screens; the dialog header holds its twin when
+ * the table of contents is hidden. */
+.docs-top-button {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: calc(var(--wa-space-l) * 1.25);
+  block-size: calc(var(--wa-space-l) * 1.25);
+  margin: 0;
+  padding: 0;
+  color: var(--wa-color-text-quiet);
+  background: var(--wa-color-surface-raised);
+  border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.docs-top-button:hover {
+  color: var(--wa-color-text-link);
+  border-color: var(--wa-color-brand-border-quiet);
+  background: var(--wa-color-brand-fill-quiet);
+}
+
+.docs-top-button svg {
+  inline-size: var(--wa-space-m);
+  block-size: var(--wa-space-m);
+}
+
+.docs-dialog-top {
+  display: none;
+  align-self: center;
+}
+
 .docs-toc nav {
   display: flex;
   flex-direction: column;
   gap: var(--wa-space-3xs);
+  min-block-size: 0;
+  overflow-y: auto;
 }
 
 .docs-toc-link {
@@ -685,6 +720,11 @@ wa-dialog.docs-dialog::part(title) {
   text-decoration: underline;
 }
 
+.docs-toc-link[aria-current="location"] {
+  color: var(--wa-color-text-link);
+  font-weight: var(--wa-font-weight-semibold);
+}
+
 @media (max-width: 760px) {
   wa-dialog.docs-dialog {
     --spacing: var(--wa-space-m);
@@ -696,6 +736,10 @@ wa-dialog.docs-dialog::part(title) {
 
   .docs-toc {
     display: none;
+  }
+
+  .docs-dialog-top {
+    display: flex;
   }
 }
 

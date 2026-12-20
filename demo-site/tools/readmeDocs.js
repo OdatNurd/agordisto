@@ -11,7 +11,7 @@ import { docsLanguageAssets } from './docsLanguages.js';
 
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const defaultReadmePath = path.resolve(here, '../../README.md');
+const readmePath = path.resolve(here, '../../README.md');
 
 const moduleId = 'virtual:readme-docs';
 const resolvedModuleId = `\0${moduleId}`;
@@ -95,9 +95,7 @@ function renderReadme(source) {
 
 /* Rollup plugin that resolves the virtual docs module to pre-rendered README
  * HTML and table of contents data. */
-export function readmeDocs(options = {}) {
-  const readmePath = options.readmePath ?? defaultReadmePath;
-
+export function readmeDocs() {
   return {
     name: 'readme-docs',
 
