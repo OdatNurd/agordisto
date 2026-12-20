@@ -1,6 +1,8 @@
-import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { docsLanguageAssets } from './docsLanguages.js';
 
 
 /******************************************************************************/
@@ -11,6 +13,11 @@ const root = path.resolve(here, '..');
 
 const source = path.join(root, 'node_modules/@awesome.me/webawesome/dist/styles');
 const target = path.join(root, 'output/client/styles');
+const grammarSource = path.join(root, 'node_modules/@awesome.me/webawesome/dist/assets/grammars');
+const grammarTarget = path.join(root, 'output/client/assets/grammars');
+const grammarFiles = new Set(
+  [...docsLanguageAssets.values()].filter(asset => asset !== null)
+);
 
 
 /******************************************************************************/
@@ -39,12 +46,18 @@ async function findCss(directory) {
 /******************************************************************************/
 
 
-/* Replace output/client/styles with a copy of the Web Awesome styles and remove
- * remote font imports from the copied CSS files. */
-export async function syncStyles() {
-  // Start each build from a fresh copy of the bundled styles.
+/* Replace output/client/styles with a copy of the Web Awesome styles, remove
+ * remote font imports from the copied CSS files, and copy only the grammar
+ * assets that the enabled docs languages load on demand. */
+export async function syncAssets() {
+  // Start each build from fresh copies of the bundled styles and grammars.
   await rm(target, { recursive: true, force: true });
   await cp(source, target, { recursive: true });
+  await rm(grammarTarget, { recursive: true, force: true });
+  await mkdir(grammarTarget, { recursive: true });
+  for (const file of grammarFiles) {
+    await cp(path.join(grammarSource, file), path.join(grammarTarget, file));
+  }
 
   // Drop remote font imports, which cannot load reliably in the demo.
   let rewritten = 0;
@@ -61,7 +74,7 @@ export async function syncStyles() {
     }
   }
 
-  console.log(`webawesome styles synced to ${path.relative(root, target)}${rewritten > 0 ? ` (${rewritten} remote font import removed)` : ''}`);
+  console.log(`webawesome assets synced to output/client${rewritten > 0 ? ` (${rewritten} remote font import removed)` : ''}`);
 }
 
 
@@ -69,7 +82,7 @@ export async function syncStyles() {
 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await syncStyles();
+  await syncAssets();
 }
 
 

@@ -13,8 +13,9 @@ import svelte from 'rollup-plugin-svelte';
 
 import { htmlEntry } from './tools/rollupHtmlEntry.js';
 import { nodeShims } from './tools/nodeShims.js';
+import { readmeDocs } from './tools/readmeDocs.js';
 import { sharedProcessShim } from './tools/processShim.js';
-import { syncStyles } from './tools/syncWebAwesomeAssets.js';
+import { syncAssets } from './tools/syncWebAwesomeAssets.js';
 
 
 /******************************************************************************/
@@ -107,11 +108,11 @@ console.log(`library version: ${libraryVersion}`);
 const prepareClientOutput = {
   name: 'prepare-client-output',
 
-  // Clean the client folder and refresh the copied Web Awesome styles before
-  // each build.
+  // Clean the client folder and refresh the copied Web Awesome styles and
+  // grammar assets before each build.
   async buildStart() {
     await rm(path.join(here, 'output/client'), { recursive: true, force: true });
-    await syncStyles();
+    await syncAssets();
   },
 };
 
@@ -237,6 +238,7 @@ const clientBuild = {
     emitStatic(path.join(here, 'static')),
     htmlEntry(),
     replaceConstants(),
+    readmeDocs({ readmePath: path.join(repositoryRoot, 'README.md') }),
     sharedProcessShim(path.resolve(here, '../lib')),
     svelte({ emitCss: false }),
     nodeShims(),

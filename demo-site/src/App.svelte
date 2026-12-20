@@ -27,6 +27,7 @@
   } from './lib/theme.js';
   import ResultsPanel from './components/ResultsPanel.svelte';
   import CodeEditor from './components/CodeEditor.svelte';
+  import DocsDialog from './components/DocsDialog.svelte';
   import InputLayers from './components/InputLayers.svelte';
   import SavedItemsMenu from './components/SavedItemsMenu.svelte';
 
@@ -54,6 +55,7 @@
   let workerReady = $state(false);
   let leftTab = $state('schema');
   let inputTab = $state('cli');
+  let docsOpen = $state(false);
 
   // Only plain snapshot objects go into state. The engine work runs in a module
   // worker so schema and console code never share this page's DOM, navigation,
@@ -460,6 +462,20 @@
       </a>
 
       <div class="header-actions">
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <wa-button
+          appearance="outlined"
+          size="s"
+          onclick={() => (docsOpen = true)}
+          aria-label="Read the documentation"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 6c-2-1.5-4.5-2-8-2v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2V4c-3.5 0-6 .5-8 2Z" />
+            <path d="M12 6v14" />
+          </svg>
+          <span class="header-link-label">Docs</span>
+        </wa-button>
+
         <wa-button
           appearance="outlined"
           size="s"
@@ -630,4 +646,6 @@
       </div>
     </div>
   </main>
+
+  <DocsDialog open={docsOpen} onClose={() => (docsOpen = false)} />
 </div>

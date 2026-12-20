@@ -30,6 +30,6 @@
   // build without BUILD_TYPE is production by default.
   "build": {
     "command": "rollup -c",
-    "watch_dir": ["./src", "./static", "../lib"]
+    "watch_dir": ["./src", "./static", "../lib", "../README.md"]
   }
 }
