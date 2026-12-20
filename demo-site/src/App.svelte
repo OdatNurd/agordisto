@@ -509,14 +509,14 @@
   <main class="page">
     <section class="intro" aria-labelledby="intro-title">
       <div class="intro-copy">
-        <h1 id="intro-title">Configuration playground, right in your browser.</h1>
+        <h1 id="intro-title">Configuration playground, in your browser.</h1>
         <p class="intro-lede">
-          Write a schema with <code>defineConfig()</code>, feed it values from
-          four input layers, and inspect what <strong>agordisto</strong>
-          resolves. This demo runs the real library source in the browser.
+          Write a schema with <code>defineConfig()</code>, feed it input, and
+          inspect what <strong>agordisto</strong> resolves. This demo runs the
+          real library source in the browser.
         </p>
       </div>
-      <p class="saved-input-warning" role="note">Demo only: saved items and inputs stay in this browser's local storage. Do not paste real secrets or passwords!</p>
+      <p class="saved-input-warning" role="note">Saved items and inputs stay in this browser's local storage. Do not paste real secrets or passwords!</p>
     </section>
 
     <div class="workbench">

@@ -1050,6 +1050,7 @@ wa-badge.tab-status::part(badge) {
 
 .empty-state {
   display: flex;
+  gap: var(--wa-space-2xs);
   align-items: center;
   justify-content: center;
   text-align: center;
