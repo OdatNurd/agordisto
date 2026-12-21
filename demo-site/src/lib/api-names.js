@@ -8,6 +8,7 @@ export const SCHEMA_GLOBAL_NAMES = [
   'registerParser',
   'loadEnv',
   'getOsConfigDir',
+  'resolve',
   'formatDuration',
   'parserError',
   'ConfigValidationError',

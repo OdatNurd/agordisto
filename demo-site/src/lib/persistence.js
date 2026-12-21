@@ -22,7 +22,7 @@ const STRICT_MODES = ['error', 'warn', 'ignore'];
 /******************************************************************************/
 
 
-/* Return a fresh copy of the starting JSON example inputs. */
+/* Return a fresh copy of the starting App Config example inputs. */
 export function defaultInputs() {
   return {
     schemaCode: DEFAULT_SCHEMA_CODE,
@@ -46,7 +46,7 @@ export function defaultInputs() {
 /* Return the inputs for a baked-in sample of the given kind. The sample's own
  * input changes sit over the default inputs, and the result is restored so
  * every field is valid and copied. */
-export function sampleInputs(kind = 'json') {
+export function sampleInputs(kind = 'appConfig') {
   // Merge the sample's overrides over fresh defaults, then validate.
   return restoreInputs({
     ...defaultInputs(),
@@ -177,9 +177,9 @@ function sampleKindOr(value) {
 /******************************************************************************/
 
 
-/* Return the sample kind, falling back to json. */
+/* Return the sample kind, falling back to the default App Config sample. */
 export function sampleKind(kind) {
-  return sampleKindOr(kind) ?? 'json';
+  return sampleKindOr(kind) ?? 'appConfig';
 }
 
 
@@ -221,15 +221,19 @@ export function createItem(name, inputs, sample = null) {
 /******************************************************************************/
 
 
-/* Create the starting workspace with the JSON and YAML examples. */
+/* Create the starting workspace with the App Config, JSON and YAML examples. */
 export function createWorkspace() {
-  const json = createItem(SAMPLES.json.name, sampleInputs('json'), 'json');
+  const appConfig = createItem(SAMPLES.appConfig.name, sampleInputs('appConfig'), 'appConfig');
 
-  // Start with the JSON save active and list the two examples in menu order.
+  // Start with the App Config save active and keep the JSON and YAML examples.
   return {
     version: WORKSPACE_VERSION,
-    activeId: json.id,
-    items: [json, createItem(SAMPLES.yaml.name, sampleInputs('yaml'), 'yaml')],
+    activeId: appConfig.id,
+    items: [
+      appConfig,
+      createItem(SAMPLES.json.name, sampleInputs('json'), 'json'),
+      createItem(SAMPLES.yaml.name, sampleInputs('yaml'), 'yaml'),
+    ],
   };
 }
 

@@ -506,10 +506,21 @@ wa-dialog.docs-dialog::part(title) {
   padding-inline-start: var(--wa-space-l);
 }
 
+/* Reset Web Awesome's native list item indent and faded list markers so they
+ * do not stack on the list padding or lose contrast. */
+.docs-content li {
+  margin-inline-start: 0;
+}
+
+.docs-content li::marker {
+  color: inherit;
+}
+
 .docs-content li + li,
 .docs-content li > ul,
 .docs-content li > ol {
   margin-block-start: var(--wa-space-2xs);
+  margin-inline-start: 0;
 }
 
 .docs-content code {
@@ -576,9 +587,14 @@ wa-dialog.docs-dialog::part(title) {
 }
 
 
+/* Reset Web Awesome's native blockquote type (longform serif font, larger
+ * size, quiet color) so README admonitions read like the body text. */
 .docs-content blockquote {
   padding-block: var(--wa-space-s);
   padding-inline: var(--wa-space-s);
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
   background: var(--wa-color-brand-fill-quiet);
   border: var(--wa-border-width-s) solid var(--wa-color-border-quiet);
   border-inline-start-width: calc(var(--wa-border-width-s) * 3);
@@ -591,7 +607,7 @@ wa-dialog.docs-dialog::part(title) {
 }
 
 .docs-content blockquote > * + * {
-  margin-block-start: var(--wa-space-2xs);
+  margin-block-start: var(--wa-space-xs);
 }
 
 .docs-table-wrap {
@@ -619,6 +635,8 @@ wa-dialog.docs-dialog::part(title) {
 .docs-content th {
   background: var(--wa-color-surface-lowered);
   font-weight: var(--wa-font-weight-semibold);
+  /* Reset the native column-header rule that shrinks the header text. */
+  font-size: inherit;
   color: var(--wa-color-text-normal);
 }
 
@@ -1608,6 +1626,44 @@ wa-code-highlighter.json-output::part(pre) {
 
 .console-form wa-button {
   flex: none;
+}
+
+/* Hint examples keep their inline-code look but act as buttons that replace
+ * the console field with the example. */
+.hint-usage {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+  appearance: none;
+}
+
+.hint-usage code {
+  cursor: inherit;
+}
+
+.hint-usage:hover code,
+.hint-usage:focus-visible code {
+  color: var(--wa-color-brand-on-quiet);
+  background: var(--wa-color-brand-fill-quiet);
+  border-color: var(--wa-color-brand-border-normal);
+}
+
+.hint-usage:disabled {
+  cursor: default;
+}
+
+.hint-usage:disabled code {
+  color: var(--wa-color-text-normal);
+  background: var(--wa-color-surface-lowered);
+  border-color: var(--wa-color-border-quiet);
 }
 
 /* -------------------------------------------------------------------------- */

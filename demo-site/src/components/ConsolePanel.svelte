@@ -126,8 +126,10 @@
       history = [...history, text];
     }
 
-    // Scroll to the new reply once Svelte renders it.
+    // Scroll to the new reply once Svelte renders it, then return focus to the
+    // field if the disabled state dropped it to the page.
     await scrollLog();
+    restoreInputFocus();
   }
 
 
@@ -185,6 +187,47 @@
   function resetBrowsing() {
     historyIndex = -1;
     draft = '';
+  }
+
+  /* Replace the whole console field with a hint example and keep focus there
+   * with the caret at the end, ready to edit or replace again. */
+  async function replaceUsage(usage) {
+    if (ready !== true || pending === true || inputElement === null) {
+      return;
+    }
+
+    const field = inputElement;
+
+    // Editing the field ends history browsing, as typed edits do.
+    resetBrowsing();
+    expression = usage;
+    field.value = usage;
+
+    // Wait for the field to show the new value before placing the caret.
+    field.focus();
+    await tick();
+    await field.updateComplete;
+    field.setSelectionRange(usage.length, usage.length);
+  }
+
+  /* Put focus in the console field so the next command can be typed. */
+  function focusInput() {
+    if (ready === true && inputElement !== null) {
+      inputElement.focus();
+    }
+  }
+
+  /* Take focus back after a submit re-enables the field, but only when the
+   * field or the Evaluate button dropped focus to the page. */
+  function restoreInputFocus() {
+    if (ready !== true || inputElement === null) {
+      return;
+    }
+
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === inputElement) {
+      inputElement.focus();
+    }
   }
 
   /* Handle keyboard shortcuts for submit and history navigation while leaving
@@ -319,13 +362,23 @@
         appearance="filled"
         size="s"
         disabled={ready === false || pending === true}
-        onclick={() => void submit()}
+        onclick={() => {
+          void submit();
+          focusInput();
+        }}
       >
         Evaluate
       </wa-button>
     </div>
     <p class="inline-hint">
-      Use {#each CONSOLE_HINT_USAGES as usage, index (usage)}{#if index > 0}{index === CONSOLE_HINT_USAGES.length - 1 ? ', or ' : ', '}{/if}<code>{usage}</code>{/each}.
+      Try these examples: {#each CONSOLE_HINT_USAGES as usage, index (usage)}{#if index > 0}{index === CONSOLE_HINT_USAGES.length - 1 ? ', or ' : ', '}{/if}<button
+        type="button"
+        class="hint-usage"
+        title={`Replace field with ${usage}`}
+        aria-label={`Replace field with ${usage}`}
+        disabled={ready === false || pending === true}
+        onclick={() => void replaceUsage(usage)}
+      ><code>{usage}</code></button>{/each}.
     </p>
   </div>
 </div>

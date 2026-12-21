@@ -1,36 +1,33 @@
-# Simple Configuration
+# Simple Configuration System
 
 `agordisto` is a small, synchronous configuration library for Node. The name is
 Esperanto for "the one who handles configuration", which is a fair description
 of the job and a lot more fun to type than `config`, though also harder to
-spell correctly.
+spell correctly and remember.
 
-You can try the library in the browser demo at
-[agordisto.odatnurd.net](https://agordisto.odatnurd.net).
+You can try the library interactively in a browser demo at
+[agordisto.odatnurd.net](https://agordisto.odatnurd.net) to see what it can do;
+also handy for testing your configs before you implement them. You can also
+read [this file](https://agordisto.odatnurd.net?docs) there, to save round
+tripping.
 
-It exists to replace `convict` and `dotenv` in my own projects, but perhaps
-others may be enamoured with its opintionated thoughts on configuration.
+This library exists to replace `convict` and `dotenv` in my own projects, but
+perhaps others may be equally enamoured with its opinionated thoughts on
+configuration and want to use it as well.
 
-Largely, I created this because `convict` is CommonJS, there is no way to get a
-dynamic value without weird nonsense, and it has too much boilerplate that I
-would rather wrap. Also, I found myself constantly wondering where values were
-coming from when debugging things.
+Largely, I created this because `convict` required various nonsense to get
+things as dynamic as I would like them, the boilerplate level was high, and it
+does not seem to be as first class as it used to be. Also, why roll a wheel
+when you can make your own. For example, I was always curious as to where the
+value for various things was coming from, so Agordisto can tell you.
 
-`agordisto` fixes these things;
-  - defining a schema does no I/O at all.
-  - one call to `load()` resolves every layer in a stated order. Derived values
-    are functions that cascade. Types are one line to register. Sensitive fields
-    are redacted when they are shown, serialized or reported, and still come
-    back as real values from `get()`.
-
-The package is native ESM, plain JavaScript with no build step, and requires
-Node `24.0.0` or newer, since it uses functionality that does not exist in Node
-in prior versions (as far as I know or care).
+The package is native ESM, with plain JavaScript and no build steps. It *does*
+require Node `24` or newer, since it uses functionality that does not exist in
+prior node versions (as far as I know anyway; I did not test exhaustively).
 
 > ℹ️ **Dependencies**
 > The package has exactly two runtime dependencies: `json5` and `yaml`. Both are
-> pure JavaScript with no transitive dependencies of their own. Everything else
-> comes from `node:*`.
+> pure JavaScript with no transitive dependencies of their own.
 
 
 ## Installation
@@ -41,40 +38,36 @@ Install `agordisto` via `npm`, `pnpm`, and so on, in the usual way.
 npm install @odatnurd/agordisto
 ```
 
-Node `24.0.0` or newer is required. You can optionally tell Node to ignore such
-warnings, though things are not likely to work if you do so; YMMV.
+Node `24.0.0` or newer is required. On an older Node, the package manager
+prints an engine warning, and things are not likely to work; YMMV though. I'm
+not your mom.
 
 
 ## Usage
 
-The following is a complete, if small, application configuration. It reads an
-optional `app.json`, the `.env` file next to it, the real process environment
-and the command line, in that precedence order.
+In general, usage of `Agordisto` is similar to that of `Convict`; define a
+schema for your configuration, load a config file, maybe also set in some
+values dynamically with code. Unlike `Convict` (as far as I recall anyway), an
+`.env` file (of any name) or files is possible out of the box.
+
+The following is a complete, if small, application configuration demonstration.
+It finds the OS configuration folder for the app via `getOsConfigDir()` and
+reads an optional `app.json` file from there, loads `.env` if it exists from
+the current working folder, combines with the current process environment, and
+optionally takes options from the command line.
 
 ```js
 import { resolve } from 'node:path';
 
 import { defineConfig, getOsConfigDir } from '@odatnurd/agordisto';
 
+const configDir = getOsConfigDir('my-app');
+
 export const config = defineConfig({
-  baseDir: {
-    doc: 'Root directory of the install',
-    type: 'string',
-    default: ({ context }) => context.baseDir,
-  },
-
-  configDir: {
-    doc: 'OS-specific configuration folder',
-    type: 'string',
-    env: 'APP_CONFIG_DIR',
-    arg: 'config-dir',
-    default: () => getOsConfigDir('my-app'),
-  },
-
   storageFile: {
     doc: 'Full path to the persistent storage file',
     type: 'string',
-    default: ({ get }) => resolve(get('configDir'), 'storage.json'),
+    default: ({ context }) => resolve(context.configDir, 'storage.json'),
   },
 
   port: {
@@ -108,21 +101,38 @@ export const config = defineConfig({
 });
 
 config.load({
-  context: { baseDir: import.meta.dirname },
-  files: ['app.json'],
+  context: { configDir },
+  files: ({ context }) => resolve(context.configDir, 'app.json'),
+  envFiles: '.env',   // default; loaded from the working folder
 });
 
 console.log(config.get('storageFile'));
-console.log(config.get('logging'));   // { level: 'info' }
-console.log(config.dump());           // apiKey is [REDACTED] when API_KEY is set
+console.log(config.get('logging'));  // { level: 'info' }
+console.log(config.dump());          // apiKey is [REDACTED] when API_KEY is set
 ```
 
-`load()` is synchronous, so startup code does not need `async` ceremony just to
-read a configuration. It returns the config, so `defineConfig(...).load(...)` is
-a one-liner when that is all that is needed.
+> ℹ️ **Info**
+> An `.env` file is loaded automatically by `load()` unless `envFiles` is set to
+> `false`. Its values are used by this config and, by default, copied into
+> `process.env` so that a third-party SDK can read them. You can include
+> `populateProcessEnv: false` to keep the environment unchanged.
+>
+> Note also that a variable that already exists in the environment is never
+> overwritten by an `.env` file; see
+> [Environment Variables and .env](#environment-variables-and-env).
 
-If a value or a file is wrong, `load()` throws one `ConfigValidationError` that
-contains every such problem, rather than stopping at the first one:
+
+`load()` is synchronous, so startup code does not need `async` nonsense just to
+read a configuration. This is predicated on the theory that of all the times to
+be worried about I/O, loading the configuraton that tells the application how
+to start is not one of them.
+
+`load()` returns the config, so `defineConfig(...).load(...)` is a one-liner
+when that is all that is needed.
+
+While loading, if a value or a file is wrong, `load()` throws a
+`ConfigValidationError` that contains every error all at once, rather than
+stopping at the first one:
 
 ```text
 Configuration validation failed (2 errors):
@@ -130,34 +140,33 @@ Configuration validation failed (2 errors):
   - logging.level [env:LOG_LEVEL]: expected one of: "error", "warn", "info", "debug", received "verbose"
 ```
 
-A file that cannot be read, a required file that is missing and a circular
-default stop the load at once and are not part of that report; see
-[Errors](#errors).
+Note however that such errors are for configuration validation only; if a
+config file can't be read, or a `.env` file is trying to expand something that
+does not exist, and so on, those are not a part of this report.
 
-A dynamic default that throws and command line errors are reported as invalid
-entries; a missing option value names its field, and a general command line
-parse failure has source `cli`.
+See [Errors](#errors) and [Variable references](#variable-references).
 
 
 ## How Configuration is Resolved
 
-Every field is resolved from the highest layer that supplies a value. The order,
-from lowest to highest, is:
+Every field in the configuration can come from several different layers, which
+override each other in a precedence layer. That order, from lowest to highest,
+is:
 
-1. **Static schema defaults** — a literal `default`.
+1. **Static schema defaults** — a literal `default` in the schema.
 2. **Dynamic schema defaults** — a `default` function, evaluated only when no
-   higher layer supplied a value.
+   higher layer supplied a value for the key.
 3. **Configuration files** — parsed in the order given to `files`; a later file
-   replaces an earlier one key by key.
-4. **Caller values** — the `values` object passed to `load()`.
+   replaces the keys provided by an earlier one.
+4. **Caller values** — the `values` object passed to `load()` directly.
 5. **`.env` files** — parsed in the order given to `envFiles`; a later file
-   replaces an earlier one.
-6. **The process environment** — a real shell export or a Docker `-e` value
-   beats a `.env` file, always.
-7. **Command line arguments** — parsed from `argv`.
+   replaces an earlier one, as in **configuration files**.
+6. **The process environment** — a real shell export beats a `.env` file.
+7. **Command line arguments** — parsed from `argv` at startup.
 8. **Programmatic overrides** — `set()` calls made after `load()`.
 
-Every resolved leaf records where it came from, and `source()` reports it:
+In the loaded configuration information, the `source()` method reports where the
+value that is currently being used came from:
 
 ```js
 config.source('port');          // 'env:PORT'
@@ -168,24 +177,17 @@ config.source('logging.level'); // 'default'
 config.source('verbose');       // 'cli:--verbose'
 ```
 
-An optional field with no layer and no default reports `none`.
-
-> ℹ️ **Info**
-> The `.env` file is loaded automatically by `load()` unless `envFiles` is
-> `false`. Its values are used by this config and, by default, copied into
-> `process.env` so that a third-party SDK can read them. Pass
-> `populateProcessEnv: false` to keep the environment unchanged. A variable that
-> already exists is never overwritten.
-
-> A key that was already in the environment before the call is never overwritten;
-> see [Environment Variables and .env](#environment-variables-and-env).
+In addition to the above, when a configuration value is optional and contains no
+value (and there is no default, and so on), `source()` will return `'none'` if
+the field is non-nullable or `null` if it is.
 
 
 ## Schemas
 
-A schema is a nested plain object. A node with a `type` is a field; any other
-object is a group of fields. Dot-separated paths such as `'logging.level'` name
-a field inside a group.
+Configurations are controlled by a schema, which is a nested plain object. A
+node with a `type` is a field; any other object is a group of fields. As with
+`Convict`, Dot-separated paths such as `'logging.level'` name a field inside a
+group.
 
 ```js
 const config = defineConfig({
@@ -197,8 +199,11 @@ const config = defineConfig({
 ```
 
 The schema is validated at definition time; things like unknown types, unknown
-properties (like a misspelled `defualt`), invalid field names, etc, fail
+properties (like a misspelled `defualt`) and invalid field names fail
 immediately.
+
+A field or group name must be an identifier (letters, digits and underscores,
+not starting with a digit).
 
 
 ### Field properties
@@ -207,24 +212,29 @@ immediately.
 | --- | --- | --- |
 | `type` | string | Required. A built-in or registered type name. |
 | `doc` | string | Human readable description for help output and `describe()`. |
-| `default` | any or function | A literal fallback, or a function that receives `{ context, get }`. |
-| `required` | boolean | Whether a value must be present. See below. |
-| `nullable` | boolean | Allows `null` as a value. An empty environment value becomes `null`. |
+| `default` | any or function | A literal fallback value, **or** a function that receives `{ context, get }`. |
+| `required` | boolean | Whether a value must be present or not. See below. |
+| `nullable` | boolean | Allows `null` as a value. An empty environment or command line value becomes `null`. |
 | `runtime` | boolean | The value comes only from a function `default`, normally from the load context. No `env`, `arg` or `short`. See below. |
 | `env` | string or `infer` | Environment variable name for this field, or `infer` to derive it from the field path. No whitespace or `=`. See [Environment variable names](#environment-variable-names). |
 | `arg` | string | Long command line option, without the leading dashes. |
-| `short` | string | One-letter command line alias. Requires `arg`. |
-| `sensitive` | boolean | Redacts the value on every output surface. |
-| `min` / `max` | number | Bounds for a type that supports them: `string`, `number`, `integer`, `port` and `array`. |
+| `short` | string | One-letter command line alias. Requires `arg` (no short options without long ones). |
+| `sensitive` | boolean | Redacts the value from output; only `get()` can see the real value. |
+| `min` / `max` | number | Bounds for a type that supports them: `string`, `number`, `integer`, `port`, `array` and `duration`. |
 | `values` | array | Allowed values for an `enum`. Strings and numbers only. |
 | `items` | string | Element type for an `array`. Defaults to `'string'`. |
 | `separator` | string | Separator for a non-JSON array in an environment variable. Defaults to `','`. It cannot be empty or contain `\`. |
 | `protocols` | array | Allowed protocols for a `url`, each in the form `'https:'`. |
 | `allowZero` | boolean | Allows port `0`, for an OS-assigned ephemeral port. |
-| `validate` | function | Custom check. Returns `true`, or a message, or throws. |
+| `validate` | function | Custom check. Returns `true`, or a message, or throws. See [Field validation](#field-validation). |
 
-The `env`, `arg` and `short` wiring must be unique across the whole schema or a
-collion error will be reported.
+When defining the schema, no two fields may share an `env`, `arg` or `short`
+name. Additionally, an `arg` cannot match another field's `short` (or the other
+way around); a collision is an error when the config is defined.
+
+Type-specific options are refused for field types that they don't affect:
+`values` needs `enum`, `items` and `separator` need `array`, `protocols` needs
+`url`, and `allowZero` needs `port`.
 
 A `protocols` entry is compared with `URL.protocol` as it is. Each entry must be
 a lowercase scheme followed by a colon, such as `'https:'`, and an entry may
@@ -232,10 +242,43 @@ appear only once. An entry without the colon, or with an uppercase letter, is an
 error when the config is defined, not on the first load.
 
 
+### Field validation
+
+Along with the internal validation that is applied to the schema, a field can
+use the `validate` option to add a custom check. It runs only after the type
+check has passed, and receives the resolved value and `{ get, path }`:
+
+```js
+port: {
+  type: 'port',
+  default: 8080,
+  validate: (value, { get }) => (
+    value > 1024 || get('allowLowPorts') === true
+      ? true
+      : 'port must be above 1024'
+  ),
+},
+```
+
+The validation should return `true` when the value is good, a message string to
+report, or throw an error whose message is reported. Any other return value is
+reported as `custom validation failed`.
+
+The validation output shows the whole field value, and an error with a `value`
+property does not change that. For a `sensitive: true` field, the message is
+always reported as `invalid value (value redacted)`.
+
+A field with no value is not checked, and a `null` value on a `nullable` field
+is not checked either. `get(path)` inside the validator resolves another field
+and returns its typed value, the same as in a dynamic default.
+
+
 ### Dynamic defaults
 
-When `default` is a function it runs only if no other layer supplied a value. It
-receives two things:
+It is occasionally desirable to have a default value for a field that can not
+be known at the time the code is written. A programmatic default can be set by
+setting `default` to a function. This will only runif no other layer supplied a
+value. It receives two things:
 
 - `context` is the object passed to `load({ context })`. This is where runtime
   facts such as the install folder or the application version belong.
@@ -247,7 +290,7 @@ During a dynamic default, `.env` values are not yet copied into `process.env`.
 Read them through fields and `get()` instead; see
 [Environment Variables and .env](#environment-variables-and-env).
 
-That is what makes the derived paths cascade:
+This is what makes the derived paths cascade:
 
 ```js
 defineConfig({
@@ -265,26 +308,28 @@ defineConfig({
 ```
 
 If someone passes `--config-dir /srv/app`, `storageFile` becomes
-`/srv/app/storage.json` without any extra code. A `set('configDir', ...)` after
-the load recomputes every default that depends on it, and an invalid cascade is
-rolled back so the config keeps the value it had.
+`/srv/app/storage.json` without any extra code.
 
 A dynamic default that returns `undefined` counts as "no value". If the field
 is implicitly required, that is reported as a missing value rather than
-quietly producing `undefined`. A cycle is reported with the exact chain:
+quietly producing `undefined`.
+
+Note that this mechanism can result in a circular reference; fortunately the
+code *should* handle that:
 
 ```text
 circular dynamic default: baseDir -> configDir -> baseDir
 ```
 
-`get()` only works on a field. Reading a group, or a name that is not in the
-schema, is a programming error and says so.
-
 
 ### Runtime fields
 
-A runtime field is derived by the program. Its value comes from its function
-default, which normally reads `context`. No other layer can supply the value.
+Some fields only work as purely dynamic. A runtime field is derived by your
+code, where the value comes from its function default, which normally reads
+`context`.
+
+When `runtime` is true for a field, the value can only come from the `default`
+function; nothing else can supply the value.
 
 ```js
 defineConfig({
@@ -300,32 +345,26 @@ defineConfig({
 });
 ```
 
-`runtime` needs a function `default`, because that is where the value comes from.
-It cannot be combined with `env`, `arg` or `short`; the schema fails at
-definition time. A configuration file that holds a value for the field fails the
-load with a `runtime` error, whatever `strict` says. The environment and the
-command line have no way in, since the field has no wiring for them. `set()`
-refuses the field. `describe()` gives it `runtime: true`, so a helper that
-writes an example file can leave it out.
-
-
 ### Required and nullable
 
-A field is required when it is not `nullable` and either `required` is `true` or
-it has no static `default`. A required field with no value fails validation. An
-explicit `required: false` allows the value to be absent: `get()` returns
-`undefined` and `dump()` omits the key.
+A field is required when it is not `nullable` and one of these is true:
+  - an explicit `required: true` is present in the field definition
+  - no explicit `required` is given, and no static `default` is given either.
 
-A dynamic `default` is not a value until it runs. If the function returns
-`undefined`, the field is missing, so it counts as required unless it is
-nullable or sets `required: false`. `describe()` reports the same rule.
+A required field with no value will fail the validation. An explicit `required:
+false` allows the value to be absent. In such a case, `get()` returns
+`undefined` and `dump()` omits the key entirely.
 
-A nullable field is never required and needs no layer to supply a value: it
-resolves to `null`, even when it is also marked `required`. `null` is a value,
-and `nullable` is the permission to use it. This is deliberate: an empty
-environment variable is a common way for a shell to unset something, and turning
-it into `null` says that clearly. `describe()` reports `required: false` for
-such a field.
+When using a dynamic `default`, there is not a value until it actually runs. If
+the function returns `undefined`, the field is missing, so it counts as
+required unless it is nullable or sets `required: false`.
+
+A nullable field is never required and needs no layer to supply its value. Such
+fields resolve to `null`, even when it is also marked `required`.
+
+This is a deliberate design decision because an empty environment variable is a
+common way for a shell to unset something, and turning it into `null` says that
+clearly.
 
 ```js
 const config = defineConfig({
@@ -333,46 +372,57 @@ const config = defineConfig({
 });
 ```
 
-An empty `LOG_FILE` gives `null`; an absent `LOG_FILE` with no default also
-gives `null`, because the field is nullable.
+In this example, n empty `LOG_FILE` gives `null`; an absent `LOG_FILE` with no
+default also gives `null`, because the field is nullable.
 
 
-## Types
+## Field Types
 
-The library ships the following types. They are registered before any config is
-created, so a schema can use them directly.
+Agordisto ships with support for the following types out of the box. They are
+all automatically registered, so your schemas can use them directly.
 
 | Type | Runtime value | Notes |
 | --- | --- | --- |
 | `string` | `string` | `min` / `max` check the length in characters. |
-| `boolean` | `boolean` | From a string, `true`/`1`/`yes`/`on`/`enabled` and `false`/`0`/`no`/`off`/`disabled` (any case). |
-| `number` | `number` | Must be finite. `min` / `max` check the value. |
-| `integer` | `number` | A whole number. `"3.5"` fails rather than being truncated. `min` / `max` check the value. |
+| `boolean` | `boolean` | From a string, `true`/`1`/`yes`/`on`/`enabled` and `false`/`0`/`no`/`off`/`disabled` (case insensitively). |
+| `number` | `number` | `min` / `max` check the value. |
+| `integer` | `number` | A whole number. floating point values fail rather than truncating. `min` / `max` check the value. |
 | `port` | `number` | An integer from 1 to 65535, or 0 through 65535 with `allowZero`. `min` / `max` narrow that range. |
-| `url` | `URL` | A native `URL` instance. Strings are parsed from any layer. |
-| `duration` | `number` | Milliseconds, as an exact whole number. A string names its unit: `500ms`, `30s`, `5m`, `2h`, `3d`, and grouped forms such as `1h30m` or `3d4h`. A bare number is milliseconds. `min` / `max` are in milliseconds. `formatDuration()` writes the value back as text. |
+| `url` | `URL` | A native `URL` instance. Strings, or objects with a string `href` field. |
+| `duration` | `number` | Milliseconds, as a whole number. You can also use string names with units: `500ms`, `30s`, `5m`, `2h`, `3d`, and combined together such as `1h30m` or `3d4h`. A bare number is milliseconds. `min` / `max` are in milliseconds. `formatDuration()` can turn the value back to text. |
 | `ip` | `string` | An IPv4 or IPv6 address. |
-| `netmask` | `string` | An IPv4 dotted quad mask, stored as one. `24` and `/24` are accepted and become `255.255.255.0`. |
+| `netmask` | `string` | An IPv4 dotted quad mask. A prefix length as the number `24`, or the text `24` or `/24`, is accepted and becomes `255.255.255.0`. |
 | `cidr` | `{ address, prefix }` | A network, IPv4 or IPv6. `172.16.1.0/24` becomes `{ address: '172.16.1.0', prefix: 24 }`. |
-| `email` | `{ address, name }` | `name` is `null` for a bare address. `Jane <jane@example.com>` fills both. |
-| `enum` | `string` or `number` | A value from `values`. A numeric value can arrive as a string. |
-| `array` | `Array` | `items` names the element type; `min`/`max` check the length. |
+| `email` | `{ address, name }` | `name` is `null` for a bare address. `Jane <jane@example.com>` sets both fields. |
+| `enum` | `string` or `number` | A value from `values`. A numeric value can arrive as a string and will be coerced. |
+| `array` | `Array` | The `items` field names the element type; `min`/`max` check the length. |
 | `*` | anything | Accepts any value that is not `undefined`. |
+
 
 ### Coercion
 
-Values from the environment and the command line arrive as strings, so they are
-coerced according to the type. Values from a configuration file, a static
-default or `set()` are type-checked strictly: a JSON file that puts `"3000"` in
-an `integer` field fails, and so does a `true` written as a string.
+The schema defines specific value types, but many values come from the
+environment and command line as strings and need to be coerced according to
+their type.
 
-The exceptions are the types where a string has one obvious meaning: `url`
-parses a string from any layer, and `enum` accepts the string form of a number
-from the environment or the command line. `duration`, `netmask`, `cidr` and
-`email` also read a string from any layer, because their string form has one
-meaning.
+In contrast values from a configuration file, a static default or `set()` are
+type-checked strictly: a JSON file that puts `"3000"` in an `integer` field
+fails, and so does a `true` written as a string.
 
-An array in an environment variable can be:
+The only exceptions to this are the types where a string has one obvious
+meaning. For example, `url` parses a string, and `enum` accepts the string form
+of a number.
+
+
+## Arrays of values
+
+Agordisto supports values that are arrays, and a frequent source of confusion is
+how to populate them with values when they come fro the environment variable or
+the command line.
+
+Generally speaking, values that are strings are converted into arrays by doing
+a split by separator to obtain the values. However, if the first character is a
+literal `[` character, the value is treated as a JSON string instead,
 
 ```sh
 TAGS=a,b,c        # split on the separator, trimmed
@@ -385,17 +435,19 @@ TAGS=["a","b"]    # JSON5: elements keep their JSON types
 NUMS=[1,2,3]      # items: 'integer' gives [1, 2, 3]
 ```
 
-Each item is trimmed. Empty items are kept, including at the start and end. A
-value that is empty or only spaces gives an empty array. A backslash before the
-separator puts the separator in the item; two backslashes give one backslash. A
-backslash before any other character stays as it is, and so does one at the end.
-The separator cannot be empty or contain a backslash.
+When processed, each item is whitespace trimmed. Any empty items are kept,
+including at the start and end of the list. A value that is empty or only spaces gives an empty array.
 
-The escapes apply after `.env` parsing. Node's parser handles `.env` quoting
-first: it removes the quotes and turns `\n` inside a double-quoted value into a
-newline. It keeps `\\` as two backslashes, so they are still two when the list
-is split. Thus `TAGS="a\,b,c"` and `TAGS=a\,b,c` give the same text to the array
-layer, so both give `['a,b', 'c']`.
+The backslash character can be used to quote the separator if it needs to be a
+part of the item.
+
+The escape quoting applies after `.env` parsing (if any). Agordisto uses NodeJS
+for this, and Node's parser handles `.env` quoting by removinf the quotes
+and turning `\n` inside a double-quoted value into a newline. It keeps `\\` as
+two backslashes, so they are still two when the list is split.
+
+Thus `TAGS="a\,b,c"` and `TAGS=a\,b,c` give the same text, which results in
+`['a,b', 'c']`.
 
 On the command line the same field is built from repetition:
 
@@ -404,39 +456,34 @@ On the command line the same field is built from repetition:
 --tag 'a\,b'      # ['a\,b']
 ```
 
-A CLI option is already one item. It is not split or unescaped.
+The schema for an array field specifies the type, and elements of an incorrect
+type will trigger a schema violation at load time.
 
-Each element is checked against `items`. A bad element names its position and
-shows the element: `at index 1: expected an integer, received "x"`. An item type
-is applied without field options, so `items: 'enum'` is rejected; an enum needs
-its own `values`. Use a custom item type for anything richer.
-
-A value that starts with `[` is JSON5. Its elements keep their JSON types and
-are checked against `items` without text coercion. So `TAGS=[1,2,3]` fails for
-string items (`at index 0: expected a string, received 1`); write
-`TAGS=["1","2","3"]` or the plain list `TAGS=1,2,3` instead. For
-`items: 'integer'`, `TAGS=[1,2,3]` gives `[1, 2, 3]`. Values from files,
-defaults, `set()` and the `values` layer keep their real types and are not
-split or coerced from text.
 
 ### Durations, networks and email
 
+
+#### Duration
+
+Duration values in Agordisto are presented as either positive numbers (in
+milliseconds) or strings with a specific suffix that denotes the unit, such as
+`'30s'`. Regardless of how the value is set, it is stored as a whole number of
+milliseconds.
+
 A duration string needs a unit on every part. `"30"` fails; write `"30s"`. The
 stored value is a whole number of milliseconds, and a fractional unit is
-rounded, so `"1.5h"` is `5400000`. A number is taken as milliseconds, and a
-negative value fails. The bounds are milliseconds:
+rounded, so `"1.5h"` is `5400000`.
+
+The stored number can be up to `Number.MAX_SAFE_INTEGER`, which s roughly
+285,000 years (hopefully enough duration for anyone). And of course, duration
+values can be range guarded.
 
 ```js
 { type: 'duration', min: 5000, max: 600000 }  // 5 seconds to 10 minutes
 ```
 
-The stored number is exact up to `Number.MAX_SAFE_INTEGER`, which is
-9,007,199,254,740,991 milliseconds, or about 285,000 years. A larger value
-fails, because past that point a JavaScript number cannot hold every whole
-number. Values below that point are exact, so no precision is lost in the
-range that a timeout or an interval can use.
-
-To show the value, call `formatDuration()`. It is the inverse of the reader:
+The `formatDuration()` function converts the value of a duration back into a
+human readable string designation:
 
 ```js
 import { formatDuration } from '@odatnurd/agordisto';
@@ -446,83 +493,94 @@ formatDuration(1500);     // '1s500ms'
 formatDuration(0);        // '0ms'
 ```
 
-The largest unit comes first and a part with a count of zero is left out, so a
-value that was written as `"90m"` is shown as `'1h30m'`. Every text that it
-returns is read back as the same number of milliseconds. It throws a `TypeError`
-for anything that is not a whole number of milliseconds, zero or more.
 
-To work in seconds, divide by 1000: `config.get('timeout') / 1000`. The stored
-unit is milliseconds because that is what the timers take, and because a large
-value in seconds loses precision when it is divided.
+#### Network
 
-An `ip` field accepts what the platform's `isIP()` accepts: an IPv4 or IPv6
-address.
+Agordisto allows values of type `ip`. These fields accept what the platform's
+`isIP()` accepts, which is an IPv4 or IPv6 address.
 
-A `netmask` field is IPv4 only: it accepts a dotted quad, or a prefix length as
-`24` or `/24`, and always stores the dotted quad form. A mask whose bits are not
-a run of ones and then zeroes, such as `255.0.255.0`, is refused. IPv6 has no
-dotted quad mask, so an IPv6 prefix is a plain number from 0 to 128; keep it in
-an `integer` field, or use `cidr` when it belongs with an address.
+A `netmask` field is IPv4 only: it accepts a dotted quad, or a prefix length
+value like the number `24` or the text `24` or `/24`. Regardless of how this is
+given, it is always stores the dotted quad form.
+
+IPv6 does not have the notion of a dotted quad mask, so an IPv6 prefix is a
+plain number from 0 to 128; keep it in an `integer` field, or use `cidr` when
+it belongs with an address.
 
 A `cidr` field holds a network: an address and a prefix length. The text form is
-`172.16.1.0/24`, which becomes `{ address: '172.16.1.0', prefix: 24 }`. A JSON
-file can write the object form, and the prefix is a number there. IPv4 takes a
-prefix up to 32 and IPv6 up to 128. The address does not have to be the network
-address, so `10.0.0.5/24` is a host address with its prefix. A text without the
-slash, an address that is not one, and a prefix that is too long are refused.
-Use `netmask` for a mask on its own.
+`172.16.1.0/24`, which becomes `{ address: '172.16.1.0', prefix: 24 }`.
 
-An `email` field accepts `user@example.com` or `Name <user@example.com>`. The
-stored value is `{ address, name }`, with `name: null` for a bare address. A
-quoted name such as `"Doe, Jane" <jane@example.com>` keeps the comma. The check
-is practical, not the full RFC grammar: it needs one `@`, no spaces, a dot in
-the domain, and no part that starts or ends with a dot.
+JSON inputs can write the object form if desired. IPv4 takes a prefix up to 32
+and IPv6 up to 128.
+
+The address does not have to be the network address, so `10.0.0.5/24` is a host
+address with its prefix. A text without the slash, an address that is not one,
+and a prefix that is too long are refused. Use `netmask` for a mask on its own.
 
 
-### Custom types
+#### E-mail addresses
 
-`registerType()` adds a type to the global registry, and the `types` option of
-`defineConfig()` adds or replaces one for a single config instance. Register
-before defining a schema that uses the type.
+`email` fields accept `user@example.com` or `Name <user@example.com>` forms. In
+both cases the stored value is `{ address, name }`, though `name: null` is stored
+for any address that did not have an attached name.
+
+Note that the validation here is not the full `RFC` grammar. Extra validation
+may be required depending on your use case.
+
+
+### Custom Type Definitions
+
+Custom types can be registered with the system toi allow for more custom
+validations. `registerType()` adds a type to the global registry, and the
+`types` option of `defineConfig()` adds or replaces one for a single config
+instance.
+
+> ℹ️ **Info**
+> Types must be registered before defining a schema that uses them.
 
 ```js
 import { registerType } from '@odatnurd/agordisto';
 
 registerType('semverRange', {
+  // Coerce a string value into the appropriate value.
   coerce(value, { fromString }) {
     return fromString === true ? value.trim() : value;
   },
+
+  // Validate that the value given is actually valid.
   validate(value) {
     if (typeof value !== 'string' || semver.validRange(value) === null) {
       return 'expected a valid semver range';
     }
+
     return true;
   },
 });
 ```
 
-- `coerce(value, context)` turns the incoming value into the runtime form. It
-  runs for every layer. The context has `fromString`, `field` and `types` (the
+- `coerce(value, context)` coerces an incoming value into the appropriate
+  runtime form. The context has `fromString`, `field` and `types` (the
   registry, so an array type can find its element type). `fromString` is `true`
   only when the value comes as text from the environment or the command line;
   values from files, defaults, `values` and `set()` arrive with their parsed
-  types. Use `fromString` only for rules that apply to env or command line text.
-  A type with a text form, such as `duration` or a byte size, should parse a
-  string from every layer. Returning the value unchanged is fine.
+  types. Use `fromString` only for rules that apply to env or command line
+  text. A type with a text form, such as `duration` or a byte size, should
+  parse a string from every layer.
 - `validate(value, context)` returns `true`, or a message that says what rule
-  was broken. It may also throw; the thrown message is used.
+  was broken. It may also throw; the thrown message is used. The context has
+  `field` and `types`.
 - Either function may be left out of the definition. A type with neither is
   pointless but legal.
 - `bounds: true` lets a field of this type use `min` and `max`. The type checks
-  those bounds in `validate`. Without the flag, a field that sets `min` or `max`
-  is rejected while the schema is defined. Only `string`, `number`, `integer`,
-  `port` and `array` set it.
-- Built-in names cannot be replaced globally. Replacing them on one instance is
-  allowed.
+  those bounds in `validate`. Without the flag, a field that sets `min` or
+  `max` is rejected while the schema is defined. Only `string`, `number`,
+  `integer`, `port`, `array` and `duration` set it.
+- Built-in names cannot be replaced globally, though you can replace them for a
+  single schema definition.
 
-A type can name the exact value that failed. Throw an error with a `value`
-property, and the report shows that value instead of the whole field value. The
-array type uses this to name the element that failed.
+A type can name the exact value that failed during validation. To do so, throw
+an error with a `value` property, and the report shows that value instead of
+the whole field value.
 
 ```js
 const error = new Error('expected a valid tag');
@@ -531,18 +589,23 @@ throw error;
 ```
 
 This contract applies to a type's `coerce` and `validate` functions. The
-field-level `validate` option is separate; an error that it throws reports the
+field-level `validate` option is separate; see
+[Field validation](#field-validation). An error that it throws reports the
 whole field value.
 
-A custom validator message is never trusted with a sensitive value: for a
-`sensitive: true` field the error says only `invalid value (value redacted)`.
+For safety, a custom validator is never trusted with sensitive values; when
+`sensitive: true` fields error, the the error says only `invalid value (value
+redacted)`.
 
 
 ## Configuration Files
 
-Configuration files are named in `load({ files })`. A filename is resolved
-against `cwd` (the process working directory by default), and a missing file is
-skipped silently unless it is wrapped:
+Agordisto supports loading 0 or more configuration filenames by providing the
+`files` option to `load()`. Files are resolved against the value in the `cwd`
+option (which isa y default the process working directory).
+
+Configuration files are considered optional, but it is possible to specify that
+a particular file is strictly required:
 
 ```js
 config.load({
@@ -553,9 +616,9 @@ config.load({
 });
 ```
 
-An entry can also be a function. It receives `{ context }` and returns a filename
-or a `{ path, required }` object. Use it when the name comes from a runtime
-value:
+An entry can also be a function. It receives `{ context }` and returns any
+other entry form: a filename or an object (which may also name a format). Use
+it when the name comes from a runtime value:
 
 ```js
 config.load({
@@ -568,9 +631,9 @@ The function runs once per `load()`, before any file is read. Its `context` is
 the object that a dynamic default receives, so a filename can use a runtime
 value, but not a field value.
 
-An entry can name the parser with `format`. The key is optional. Without it, the
-parser for the file extension reads the file, as before. The name is matched
-like an extension (`json5`, `.JSON5`), and it wins over the extension:
+An entry can name the parser with `format`. The key is optional. Without it,
+the parser for the file extension reads the file. The name is matched like an
+extension (`json5`, `.JSON5`), and it wins over the extension:
 
 ```js
 config.load({
@@ -578,8 +641,9 @@ config.load({
 });
 ```
 
-A format that no parser handles is a `parse` error for that file, and a format
-that is not a non-empty string is refused before any file is read.
+A format that no parser handles is a `parse` error for that file, when the file
+is not missing or empty, and a format that is not a non-empty string is refused
+before any file is read.
 
 A missing required file throws an error that names the file. A non-empty file
 with an unknown extension is a `parse` error for that file, collected with the
@@ -606,7 +670,8 @@ never sees the mark; a U+FEFF anywhere else in the file is kept as content.
 A non-empty file must contain a plain object at the top level; an empty file,
 one that is only whitespace, or one that parses to `null`, is skipped. Nested
 objects map to groups, and a dotted key such as `'logging.level'` names a field
-directly. A value that is an object assigned to a field of type `*` stays whole
+directly. A group whose value is not a plain object is a `parse` error for that
+group. A value that is an object assigned to a field of type `*` stays whole
 instead of being walked as configuration keys.
 
 An unknown key is an error by default, because a typo such as `loging.level`
@@ -619,6 +684,10 @@ config.load({
   onWarn: console.warn,     // used when strict is 'warn'
 });
 ```
+
+The `values` object passed to `load()` is walked like a file: nested objects
+name groups, dotted keys name fields, and unknown keys follow the same `strict`
+mode.
 
 
 ### Custom file parsers
@@ -720,13 +789,18 @@ before the call; fields with an `env` name and `get()` still see the `.env`
 values. After a successful load, other code can read the copied values.
 
 `envFiles` takes filenames or `{ path, required }` entries, so one file can be
-required while the others stay optional:
+required while the others stay optional. A single name or entry needs no array:
 
 ```js
 config.load({
   envFiles: ['.env', { path: '.env.production', required: true }],
 });
 ```
+
+A required `.env` file that is missing, or an env file that cannot be read,
+stops the load with a plain `Error`; it is not part of the
+`ConfigValidationError` report. A key named `__proto__` in an env file is
+ignored.
 
 `loadEnv()` can also be called directly, early in startup, for code that needs
 the variables before the config is built, or for a third-party SDK that reads
@@ -915,8 +989,9 @@ applied to the target environment:
 If the value is missing or empty and the reference has a default, the default
 is used. Otherwise a missing value is an error.
 
-A reference to the variable that holds it uses the environment and the default,
-not the file value, because the file value is the text that holds the reference.
+A reference to the variable that holds it cannot use the file value, because
+the file value is the text that holds the reference. It uses the environment
+value when that value stays in effect, and the default when it does not.
 So `PORT=${PORT:-3000}` gives `3000` when `PORT` is not set or is empty, and
 `PORT=${PORT}` is an error when `PORT` is unset.
 
@@ -960,9 +1035,9 @@ or `loadEnv()` call makes a new copy.
 Each file key is resolved once and the result is cached, so a shared dependency
 is expanded once. A cycle fails with the path, as in `env reference cycle: A ->
 B -> A`. A reference to the variable that holds it is not a cycle when the
-environment has a value or the reference has a default. A long chain works, but
-each link uses one level of the JavaScript call stack, so an extremely long
-chain can fail with a stack overflow error.
+environment value stays in effect or the reference has a default. A long chain
+works, but each link uses one level of the JavaScript call stack, so an
+extremely long chain can fail with a stack overflow error.
 
 A reference that cannot resolve stops the load with a plain `Error`, before
 anything is written to the target environment. The message names the variables
@@ -1007,9 +1082,9 @@ positionals allowed. Unknown flags and positional arguments belong to the host
 application, so the config loader leaves them alone. Only fields with an `arg`
 are ever read from the command line.
 
-A string option that is given without a value (`--port` at the end of the
-command line) is reported as an invalid value for that field rather than being
-sent to the type system as the boolean `true`.
+A string or array option that is given without a value (`--port` or `--tag` at
+the end of the command line) is reported as an invalid value for that field
+rather than being sent to the type system as the boolean `true`.
 
 
 ## Using agordisto in a Host Application
@@ -1028,8 +1103,10 @@ config.load({
 ```
 
 `childLoad()` is `load()` with the three host settings already made: no `.env`
-file, nothing from the command line, and no copy into the host environment. The
-package still names its own file, and any option that it gives wins:
+file, nothing from the command line, and no copy into the host environment. It
+still reads `env`, which defaults to `process.env`; pass `env: {}` to read no
+environment at all. The package still names its own file, and any option that
+it sets to a value other than `undefined` wins:
 
 ```js
 config.childLoad({
@@ -1099,7 +1176,7 @@ The surfaces that redact a sensitive value:
 | --- | --- |
 | `dump()` | `'[REDACTED]'` in place of the whole value |
 | `dump({ includeSource: true })` | `{ value: '[REDACTED]', source: 'env:API_KEY' }` |
-| `dump({ includeDocs: true })` | `{ value: '[REDACTED]', doc: null }` |
+| `dump({ includeDocs: true })` | `{ value: '[REDACTED]', doc }` (`doc` is the field's doc, or `null`) |
 | `toJSON()` | The redacted object |
 | `JSON.stringify(config)` | The redacted object, also when the config is nested in another object |
 | `toString()` / `String(config)` | Pretty printed redacted JSON |
@@ -1109,7 +1186,8 @@ The surfaces that redact a sensitive value:
 | A missing required sensitive value | `required value is missing` |
 
 An error for a sensitive field replaces the rule's message as well as the value,
-so a custom validator or a custom type cannot leak a secret.
+so a custom validator, a custom type or a throwing default cannot leak a
+secret.
 
 The surfaces that show the real value are `get(path)` for one field, `get()` for
 the whole config, and `get('group')` for a group. This is the path to an object
@@ -1149,8 +1227,8 @@ A `parserError()` reason without a `cause` still gets the `at line ..., column
 ...` suffix.
 
 `[REDACTED]` is the default text.
-`defineConfig({ redactionText: '***' }, schema)` changes it, and an empty text
-is refused. The flag is set on a field; there is no group flag.
+`defineConfig({ redactionText: '***' }, schema)` changes it, and an empty or
+blank text is refused. The flag is set on a field; there is no group flag.
 
 `dump()` takes two options for diagnostics and generated help:
 
@@ -1180,17 +1258,20 @@ source and a message are replaced with one space in that report. The records in
 `error.errors` keep their original text, so a parser detail message or a custom
 validator message can still contain line breaks there.
 
-A `parse` error has an empty path and names the file in `source`; a file whose
-extension has no parser is reported the same way. A parse error never contains
-text from the file: the reason from `parserError()` is shown, and any other
-message is replaced with `syntax error` unless `parseErrors: 'detail'` is set. A
-command line failure that belongs to no field has an empty path and source
-`cli`.
+A file-level `parse` error has an empty path and names the file in `source`; a
+file whose extension has no parser is reported the same way. A group whose value
+is not a plain object is a `parse` error with the group path, and its source is
+the file or `values`. A parse error never contains text from the file: the
+reason from `parserError()` is shown, and any other parser error message is
+replaced with `syntax error` unless `parseErrors: 'detail'` is set. The
+library's own parse messages, such as `expected an object for this group`, are
+shown as they are. A command line failure that belongs to no field has an empty
+path and source `cli`.
 
-An `unknown` error names the file and the key that does not exist. A `runtime`
-error names a file or the values object that tries to set a field the program
-derives from its context. A value that resolves into a sensitive field is never
-shown.
+An `unknown` error names the layer (a file or `values`) and the key that does
+not exist. A `runtime` error names a file or the `values` object that tries to
+set a field the program derives from its context. A value that resolves into a
+sensitive field is never shown.
 
 A `.env` reference that cannot resolve also stops the load at once and is not
 part of this report; see [Variable references](#variable-references).
@@ -1254,10 +1335,12 @@ Options:
 - `parsers` — extra or replacement parsers for this instance, keyed by
   extension.
 - `redactionText` — the text used for a redacted value. Defaults to
-  `'[REDACTED]'`.
+  `'[REDACTED]'`. It must be a non-empty, non-blank string.
 - `parseErrors` — `'safe'` or `'detail'`. The default `'safe'` reports a parse
-  error with the position only. `'detail'` adds the parser's own message, which
-  can contain text from the file.
+  error with a safe reason (a fixed text, or the reason from `parserError()`)
+  and the position. `'detail'` shows the raw parser message when there is one,
+  which can contain text from the file. See
+  [Custom file parsers](#custom-file-parsers).
 
 ---
 
@@ -1276,9 +1359,10 @@ names](#environment-variable-names).
 export function loadEnv(files = '.env', options = {}) {}
 ```
 
-Load one or more `.env` files into the target environment and return `{
-loadedFiles, parsed }`. Options are `override`, `required`, `cwd`, `env` and
-`expandEnv`.
+Load one or more `.env` files into the target environment and return
+`{ loadedFiles, parsed }`, where `loadedFiles` holds the absolute paths that
+were read and `parsed` holds the merged values. Options are `override`,
+`required`, `cwd`, `env` and `expandEnv`.
 
 A file may also be given as `{ path, required }`; the flag on the entry wins
 over the option. With `expandEnv: true`, `${NAME}` and `${NAME:-default}`
@@ -1292,7 +1376,8 @@ export function getOsConfigDir(appName, options = {}) {}
 ```
 
 Return the OS-standard configuration folder for `appName` without touching the
-filesystem:
+filesystem. `appName` must be a non-empty single folder name: no path
+separators, and not `.` or `..`. The folder is:
 
 - linux: `$XDG_CONFIG_HOME/<appName>`, or `~/.config/<appName>` when the
   variable is unset or not an absolute path.
@@ -1318,9 +1403,10 @@ wins over `XDG_CONFIG_HOME` and `APPDATA`.
 A value that is missing, empty or relative is ignored, just like a relative
 `XDG_CONFIG_HOME`, and the OS default is used instead.
 
-On Windows the value must be a drive path (`C:\...`), a UNC path
+For `envVar` on Windows, the value must be a drive path (`C:\...`), a UNC path
 (`\\server\share\...`) or an extended-length path; a rooted path such as `\cfg`
-has no drive of its own, so it is ignored.
+has no drive of its own, so it is ignored. A device path such as `\\.\C:` is
+ignored too.
 
 No file or folder is read or created; the code that uses the path decides
 whether to create the folder.
@@ -1332,8 +1418,9 @@ export function formatDuration(milliseconds) {}
 ```
 
 Turn a stored duration back into text such as `'1h30m'`. The argument is a whole
-number of milliseconds, zero or more, and any other value throws a `TypeError`.
-See [Durations, networks and email](#durations-networks-and-email).
+number of milliseconds, zero or more, up to `Number.MAX_SAFE_INTEGER`, and any
+other value throws a `TypeError`. See
+[Durations, networks and email](#durations-networks-and-email).
 
 ---
 
@@ -1359,8 +1446,9 @@ export function parserError(message, position = {}) {}
 ```
 
 Build the error that a file parser throws. `message` is a short reason and must
-not contain text from the file. `position` takes `line` and `column`, both
-optional and counted from 1. The report puts them after the reason, as in
+not contain text from the file; it must be a non-empty string with no newline.
+`position` takes `line` and `column`, both optional whole numbers counted from
+1, and refuses any other key. The report puts them after the reason, as in
 `cannot parse file: a key is repeated at line 3, column 8`. See
 [Custom file parsers](#custom-file-parsers).
 
@@ -1378,11 +1466,11 @@ The aggregated error described in [Errors](#errors).
 
 | Method | Behavior |
 | --- | --- |
-| `load(options?)` | Resolve every layer, coerce, validate and return the config. |
+| `load(options?)` | Resolve every layer, coerce, validate and return the config. A later call starts again from the layers and drops `set()` overrides. |
 | `childLoad(options?)` | `load()` with the host layers off: no `.env`, no command line, no environment copy. |
 | `get(path?)` | A typed value, a group object, or the whole configuration. The result holds the real values, secrets included. |
 | `has(path)` | `true` when the path names a field or a group in the schema. |
-| `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `values`, `env:VAR`, `file:name`, `cli:--flag`, or `none` when an optional field has no layer or default. |
+| `source(path)` | The provenance of a field: `default`, `dynamic`, `set`, `values`, `env:VAR`, `file:name`, `cli:--flag`, or `none` when a non-nullable optional field has no layer or default. |
 | `default(path)` | The static default from the schema, or the redaction text for a sensitive field; `undefined` when there is none. Works before `load()`. |
 | `sampleConfig()` | A nested plain object of static schema defaults. Skips dynamic defaults, runtime fields and fields with no default; redacts sensitive defaults. Works before `load()`. |
 | `set(path, value)` | Override a field after the load, then resolve the dependent defaults again. A runtime field is refused. |
@@ -1392,6 +1480,13 @@ The aggregated error described in [Errors](#errors).
 | `toString()` | Pretty printed JSON of `dump()`. |
 | `describe()` | Schema metadata for every field, in schema order. |
 
+`has()`, `describe()`, `default()` and `sampleConfig()` work before `load()`.
+The other accessors need a successful load: until then, `get()`, `source()`,
+`dump()`, `toJSON()`, `toString()`, `set()` and `validate()` throw
+`configuration has not been loaded; call load() first`. A failed `load()` or
+`childLoad()` leaves the config unloaded like that. `load()`, `set()` and
+`validate()` return the config, so calls can be chained.
+
 `load()` options:
 
 | Option | Default | Description |
@@ -1399,14 +1494,14 @@ The aggregated error described in [Errors](#errors).
 | `context` | `{}` | Runtime values for dynamic defaults. |
 | `cwd` | `process.cwd()` | Base for relative file and `.env` names. |
 | `files` | `[]` | Configuration files, `{ path, required, format }` entries, or functions that return either. |
-| `values` | `{}` | A plain object of values. It sits above the files and below the environment. |
+| `values` | `{}` | A plain object of values, walked like a file (nested objects name groups, dotted keys name fields). It sits above the files and below the environment. |
 | `envFiles` | `'.env'` | `.env` files, or `{ path, required }` entries; `false` turns this off. |
 | `populateProcessEnv` | `true` | Copy `.env` values into the target environment after a successful load. Set to `false` to leave it unchanged. |
 | `env` | `process.env` | The target environment: a plain object or `process.env`. |
 | `expandEnv` | `false` | Expand `${NAME}` and `${NAME:-default}` references in `.env` values. See [Variable references](#variable-references). |
 | `argv` | `process.argv.slice(2)` | The arguments to parse. |
 | `parseCli` | `true` | Set to `false` to ignore the command line. |
-| `strict` | `'error'` | Unknown keys in a file: `error`, `warn` or `ignore`. |
+| `strict` | `'error'` | Unknown keys in a file or the `values` layer: `error`, `warn` or `ignore`. |
 | `onWarn` | `console.warn` | Called for a warning when `strict` is `warn`. |
 
 `describe()` returns one entry per field:
@@ -1432,7 +1527,9 @@ The aggregated error described in [Errors](#errors).
 Use it to generate `--help` output, or use `sampleConfig()` for a starter
 configuration object. A dynamic default has `dynamic: true` and `default: null`;
 the function itself is not exposed. A runtime field has `runtime: true`, and
-every other field has `runtime: false`.
+every other field has `runtime: false`. The other field options (`min`, `max`,
+`items`, `separator`, `protocols`, `allowZero`) appear on the entry only when
+the field sets them.
 
 A field with a dynamic default reports `required` from the same rule that
 `load()` uses, because the default may produce nothing.
@@ -1477,14 +1574,16 @@ the way to undo a programmatic override.
 
 A runtime field cannot be set at all; `set()` throws, even for `undefined`.
 
-`get()` returns the stored value and does not copy it. A change to a returned
-object or array changes the configuration, and `validate()` checks the values as
-they are at that moment.
+For a field, `get()` returns the stored value and does not copy it. A change to
+a returned object or array changes the configuration, and `validate()` checks
+the values as they are at that moment. For a group, `get()` builds a new object
+on each call, but its values are the stored ones.
 
 The result holds the real values, secrets included. That is the object to use
 for data, and for a JSON copy, while the config object itself is a display form
 that is safe to log. See [Secrets and Redaction](#secrets-and-redaction).
 
-`set()` shallow-copies an array and clones a `URL`, but a field of type `*`
-keeps the value that you give it. Copy a value yourself if you will change it
-later.
+`set()` shallow-copies an array (the item type still runs on each element) and
+clones a `URL`. An object value for a `*`, `email` or `cidr` field is kept as
+you give it, and array items are shared unless the item type copies them. Copy
+a value yourself if you will change it later.

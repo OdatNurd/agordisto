@@ -14,6 +14,7 @@ import { tokenizeArguments } from './arguments.js';
 import { configFilename, DEFAULT_LOAD_INPUTS } from './config-formats.js';
 import { formatReplValue } from './format.js';
 import { setFiles } from './shims/fs.js';
+import pathShim from './shims/path.js';
 
 
 /******************************************************************************/
@@ -207,6 +208,7 @@ function createSchemaGlobals() {
     registerParser: localRegisterParser,
     loadEnv: localLoadEnv,
     getOsConfigDir,
+    resolve: pathShim.resolve,
     formatDuration,
     parserError,
     ConfigValidationError,

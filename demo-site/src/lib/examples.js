@@ -4,8 +4,56 @@ export { DEFAULT_CONFIG_FORMAT, DEFAULT_LOAD_OPTIONS, FORMATS } from './config-f
 /******************************************************************************/
 
 
-// The default schema code.
-export const DEFAULT_SCHEMA_CODE = `return defineConfig({
+// The default schema code: the README App Config example, adapted for the demo
+// with a closure for configDir and no imports.
+export const DEFAULT_SCHEMA_CODE = `const configDir = getOsConfigDir('my-app');
+
+return defineConfig({
+  storageFile: {
+    doc: 'Full path to the persistent storage file',
+    type: 'string',
+    default: () => resolve(configDir, 'storage.json'),
+  },
+
+  port: {
+    doc: 'Port the web server listens on',
+    type: 'port',
+    env: 'PORT',
+    arg: 'port',
+    short: 'p',
+    default: 3000,
+  },
+
+  logging: {
+    level: {
+      doc: 'Server logging level',
+      type: 'enum',
+      values: ['error', 'warn', 'info', 'debug'],
+      env: 'LOG_LEVEL',
+      arg: 'log-level',
+      default: 'info',
+    },
+  },
+
+  apiKey: {
+    doc: 'API key for the upstream service',
+    type: 'string',
+    env: 'API_KEY',
+    sensitive: true,
+    nullable: true,
+    default: null,
+  },
+});
+
+// The demo calls load() automatically; no config.load() call is needed here.
+`;
+
+
+/******************************************************************************/
+
+
+// The schema code for the JSON and YAML examples.
+const LAYERED_SCHEMA_CODE = `return defineConfig({
   app: {
     name: {
       type: 'string',
@@ -90,8 +138,46 @@ return defineConfig({
 /******************************************************************************/
 
 
-// The default environment.
-export const DEFAULT_ENV_ROWS = [
+// The default environment rows: none, so the config file and .env show through.
+export const DEFAULT_ENV_ROWS = [];
+
+
+/******************************************************************************/
+
+
+// The default .env file for the App Config example.
+export const DEFAULT_DOTENV = `# Values in this .env file override the config file.
+# Add PORT or LOG_LEVEL here to override the config file values.
+API_KEY=demo-secret-key
+`;
+
+
+/******************************************************************************/
+
+
+// The default configuration file in JSON5 format.
+export const DEFAULT_CONFIG_TEXT = `// JSON5 supports comments, unquoted keys and trailing commas.
+{
+  port: 8080,
+  logging: {
+    level: 'debug',
+  },
+}
+`;
+
+
+/******************************************************************************/
+
+
+// The default command line is empty.
+export const DEFAULT_CLI_TEXT = '';
+
+
+/******************************************************************************/
+
+
+// The environment rows for the JSON and YAML examples.
+const JSON_ENV_ROWS = [
   { name: 'PORT', value: '8080' },
 ];
 
@@ -99,8 +185,8 @@ export const DEFAULT_ENV_ROWS = [
 /******************************************************************************/
 
 
-// The default .env file for the JSON example.
-export const DEFAULT_DOTENV = `# Values in this .env file override process.env.
+// The .env file for the JSON example.
+const JSON_DOTENV = `# Values in this .env file override process.env.
 API_KEY=demo-secret-key
 TIMEOUT=45s
 TAGS=json5,dotenv,layers
@@ -110,8 +196,8 @@ TAGS=json5,dotenv,layers
 /******************************************************************************/
 
 
-// The default configuration file in JSON5 format.
-export const DEFAULT_CONFIG_TEXT = `// JSON5 supports comments, unquoted keys and trailing commas.
+// The configuration file for the JSON example.
+const JSON_CONFIG_TEXT = `// JSON5 supports comments, unquoted keys and trailing commas.
 {
   app: {
     // The name of the application.
@@ -129,8 +215,8 @@ export const DEFAULT_CONFIG_TEXT = `// JSON5 supports comments, unquoted keys an
 /******************************************************************************/
 
 
-// The default cli command line.
-export const DEFAULT_CLI_TEXT = '--name "From the command line" --debug';
+// The command line for the JSON and YAML examples.
+const JSON_CLI_TEXT = '--name "From the command line" --debug';
 
 
 /******************************************************************************/
@@ -573,19 +659,33 @@ max_uploads = 12
  * make a second save instead of reusing it. Add a new key for a new sample.
  * Names, descriptions and inputs may change freely. */
 export const SAMPLES = {
-  // The JSON sample uses the default inputs unchanged.
+  // The App Config sample uses the default inputs unchanged.
+  appConfig: {
+    name: 'App Config Example',
+    description: 'The README app config with matching config and .env inputs.',
+    inputs: {},
+  },
   json: {
     name: 'JSON Example',
     description: 'Example schema with JSON config  file',
-    inputs: {},
+    inputs: {
+      schemaCode: LAYERED_SCHEMA_CODE,
+      envRows: JSON_ENV_ROWS,
+      dotenvContent: JSON_DOTENV,
+      configContent: JSON_CONFIG_TEXT,
+      cliText: JSON_CLI_TEXT,
+    },
   },
   yaml: {
     name: 'YAML Example',
     description: 'Example schema with YAML config file',
     inputs: {
+      schemaCode: LAYERED_SCHEMA_CODE,
+      envRows: JSON_ENV_ROWS,
       dotenvContent: YAML_DOTENV,
       configFormat: 'yaml',
       configContent: YAML_CONFIG_TEXT,
+      cliText: JSON_CLI_TEXT,
     },
   },
   customType: {

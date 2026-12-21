@@ -11,6 +11,7 @@ import {
   WORKSPACE_STORAGE_KEY,
   restoreInputs,
   restoreWorkspace,
+  sampleInputs,
   readWorkspace,
   writeWorkspace,
 } from '../output/test/agordisto.js';
@@ -239,6 +240,41 @@ aegis.test`Console expressions`(() => {
 /******************************************************************************/
 
 
+aegis.test`resolve builds paths in schemas and the console`(() => {
+  const config = evaluateSchema(`
+    const configDir = getOsConfigDir('my-app');
+    return defineConfig({
+      storageFile: {
+        type: 'string',
+        default: () => resolve(configDir, 'storage.json'),
+      },
+      nested: {
+        type: 'string',
+        default: () => resolve('config', 'part', 'app.json'),
+      },
+    });
+  `);
+  const result = loadInputs(testInputs(config));
+
+  $.check`resolve works as a schema global`(
+    $.eq(result.ok, true, result.error?.message),
+    $.eq(fieldOf(result, 'storageFile').value, '/home/demo/.config/my-app/storage.json'),
+    $.eq(fieldOf(result, 'nested').value, '/app/config/part/app.json')
+  );
+
+  const direct = evaluateExpression("resolve('/srv', 'app.json')", config);
+  const absolute = evaluateExpression("resolve('/srv', 'base', '/other', 'app.json')", config);
+  $.check`resolve works in the console`(
+    $.eq(direct.ok, true, direct.error?.message),
+    $.eq(direct.value, '/srv/app.json'),
+    $.eq(absolute.value, '/other/app.json')
+  );
+});
+
+
+/******************************************************************************/
+
+
 aegis.test`Schema helpers are scoped to one evaluation`(() => {
   const schema = `
     registerType('lower', {
@@ -271,6 +307,53 @@ aegis.test`Schema helpers are scoped to one evaluation`(() => {
   $.check`a per-evaluation registration does not leak`(
     $.eq(leaked.error instanceof SchemaError, true),
     $.eq(leaked.error?.message.includes('lower'), true)
+  );
+});
+
+
+/******************************************************************************/
+
+
+aegis.test`App Config example and first-load workspace`(() => {
+  const storage = {
+    getItem: () => null,
+    setItem: () => {},
+  };
+  const workspace = readWorkspace(storage);
+  const active = workspace.items.find(item => item.id === workspace.activeId);
+
+  $.check`first load opens the App Config example`(
+    $.eq(active?.sample, 'appConfig'),
+    $.eq(active?.name, 'App Config Example'),
+    $.eq(workspace.items.some(item => item.sample === 'json'), true),
+    $.eq(workspace.items.some(item => item.sample === 'yaml'), true)
+  );
+
+  const inputs = sampleInputs('appConfig');
+  const result = loadInputs(testInputs(evaluateSchema(inputs.schemaCode), inputs));
+  $.check`the App Config example loads its config file, .env and dynamic path`(
+    $.eq(result.ok, true, result.error?.message),
+    $.eq(fieldOf(result, 'storageFile').value, '/home/demo/.config/my-app/storage.json'),
+    $.eq(fieldOf(result, 'storageFile').source, 'dynamic'),
+    $.eq(fieldOf(result, 'port').value, 8080),
+    $.eq(fieldOf(result, 'port').source, 'file:config.json5'),
+    $.eq(fieldOf(result, 'logging.level').value, 'debug'),
+    $.eq(fieldOf(result, 'logging.level').source, 'file:config.json5'),
+    $.eq(fieldOf(result, 'apiKey').value, '[REDACTED]'),
+    $.eq(fieldOf(result, 'apiKey').source, 'env:API_KEY')
+  );
+
+  const json = sampleInputs('json');
+  const jsonResult = loadInputs(testInputs(evaluateSchema(json.schemaCode), json));
+  const yaml = sampleInputs('yaml');
+  const yamlResult = loadInputs(testInputs(evaluateSchema(yaml.schemaCode), yaml));
+  $.check`the JSON and YAML examples keep their own inputs`(
+    $.eq(jsonResult.ok, true, jsonResult.error?.message),
+    $.eq(fieldOf(jsonResult, 'app.name').value, 'From the command line'),
+    $.eq(fieldOf(jsonResult, 'server.port').source, 'env:PORT'),
+    $.eq(yamlResult.ok, true, yamlResult.error?.message),
+    $.eq(fieldOf(yamlResult, 'server.port').source, 'env:PORT'),
+    $.eq(fieldOf(yamlResult, 'timeout').source, 'env:TIMEOUT')
   );
 });
 

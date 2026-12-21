@@ -55,6 +55,7 @@
   // The latest engine outcome, or the schema or worker error that replaced it.
   let result = $state(null);
   let schemaError = $state(null);
+
   // The console keys are bumped to reset or clear the console panel. Their
   // counters stay plain so effects that bump them do not track their own
   // writes.
@@ -62,14 +63,17 @@
   let consoleClear = $state(0);
   let consoleRevisionCounter = 0;
   let consoleClearCounter = 0;
+
   // Status and console readiness: the worker must announce itself before the
   // console turns on.
   let busy = $state(true);
   let workerReady = $state(false);
-  // Tabs and the docs dialog are plain view state.
+
+  // Tabs and the docs dialog are plain view state. A `?docs` query flag opens
+  // the dialog on page load without touching in-dialog anchor navigation.
   let leftTab = $state('schema');
   let inputTab = $state('cli');
-  let docsOpen = $state(false);
+  let docsOpen = $state(new URLSearchParams(window.location.search).has('docs'));
 
   // Only plain snapshot objects go into state. The engine work runs in a module
   // worker so schema and console code never share this page's DOM, navigation,
