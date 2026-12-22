@@ -1,24 +1,24 @@
-# Simple Configuration System
+# Agordisto Configuration System
 
 `agordisto` is a small, synchronous configuration library for Node. The name is
 Esperanto for "the one who handles configuration", which is a fair description
 of the job and a lot more fun to type than `config`, though also harder to
-spell correctly and remember.
+spell correctly and remember, but that's what makes it fun.
 
-You can try the library interactively in a browser demo at
+It exists to replace `convict` and `dotenv` in my own projects, but perhaps
+others may be equally enamoured with its opinionated thoughts on configuration
+and want to use it as well.
+
+You can try it interactively in a browser demo at
 [agordisto.odatnurd.net](https://agordisto.odatnurd.net) to see what it can do;
 also handy for testing your configs before you implement them. You can also
 read [this file](https://agordisto.odatnurd.net?docs) there, to save round
 tripping.
 
-This library exists to replace `convict` and `dotenv` in my own projects, but
-perhaps others may be equally enamoured with its opinionated thoughts on
-configuration and want to use it as well.
-
 Largely, I created this because `convict` required various nonsense to get
 things as dynamic as I would like them, the boilerplate level was high, and it
 does not seem to be as first class as it used to be. Also, why roll a wheel
-when you can make your own. For example, I was always curious as to where the
+when you can chisel your own? For example, I was always curious as to where the
 value for various things was coming from, so Agordisto can tell you.
 
 The package is native ESM, with plain JavaScript and no build steps. It *does*
@@ -38,17 +38,15 @@ Install `agordisto` via `npm`, `pnpm`, and so on, in the usual way.
 npm install @odatnurd/agordisto
 ```
 
-Node `24.0.0` or newer is required. On an older Node, the package manager
-prints an engine warning, and things are not likely to work; YMMV though. I'm
-not your mom.
-
 
 ## Usage
 
 In general, usage of `Agordisto` is similar to that of `Convict`; define a
 schema for your configuration, load a config file, maybe also set in some
 values dynamically with code. Unlike `Convict` (as far as I recall anyway), an
-`.env` file (of any name) or files is possible out of the box.
+`.env` file (of any name) or files is possible out of the box. Also.
+`Agordisto` works under the theory that you created a schema because you wanted
+it followed, so validation is automatic.
 
 The following is a complete, if small, application configuration demonstration.
 It finds the OS configuration folder for the app via `getOsConfigDir()` and
@@ -103,7 +101,7 @@ export const config = defineConfig({
 config.load({
   context: { configDir },
   files: ({ context }) => resolve(context.configDir, 'app.json'),
-  envFiles: '.env',   // default; loaded from the working folder
+  envFiles: '.env',   // this happens by default; loaded from the working folder
 });
 
 console.log(config.get('storageFile'));
@@ -115,20 +113,19 @@ console.log(config.dump());          // apiKey is [REDACTED] when API_KEY is set
 > An `.env` file is loaded automatically by `load()` unless `envFiles` is set to
 > `false`. Its values are used by this config and, by default, copied into
 > `process.env` so that a third-party SDK can read them. You can include
-> `populateProcessEnv: false` to keep the environment unchanged.
+> `populateProcessEnv: false` to keep the environment unchanged as desired.
 >
 > Note also that a variable that already exists in the environment is never
 > overwritten by an `.env` file; see
 > [Environment Variables and .env](#environment-variables-and-env).
 
-
 `load()` is synchronous, so startup code does not need `async` nonsense just to
 read a configuration. This is predicated on the theory that of all the times to
-be worried about I/O, loading the configuraton that tells the application how
+be worried about I/O, loading the configuration that tells the application how
 to start is not one of them.
 
 `load()` returns the config, so `defineConfig(...).load(...)` is a one-liner
-when that is all that is needed.
+for smaller applications.
 
 While loading, if a value or a file is wrong, `load()` throws a
 `ConfigValidationError` that contains every error all at once, rather than
@@ -150,23 +147,23 @@ See [Errors](#errors) and [Variable references](#variable-references).
 ## How Configuration is Resolved
 
 Every field in the configuration can come from several different layers, which
-override each other in a precedence layer. That order, from lowest to highest,
-is:
+override each other in the following precedence order, from lowest to highest:
 
 1. **Static schema defaults** — a literal `default` in the schema.
-2. **Dynamic schema defaults** — a `default` function, evaluated only when no
-   higher layer supplied a value for the key.
+2. **Dynamic schema defaults** — a `default` function (evaluated only when no
+   higher layer supplied a value for the key)
 3. **Configuration files** — parsed in the order given to `files`; a later file
    replaces the keys provided by an earlier one.
 4. **Caller values** — the `values` object passed to `load()` directly.
 5. **`.env` files** — parsed in the order given to `envFiles`; a later file
    replaces an earlier one, as in **configuration files**.
-6. **The process environment** — a real shell export beats a `.env` file.
+6. **The process environment** — a real shell export beats an `.env` file.
 7. **Command line arguments** — parsed from `argv` at startup.
-8. **Programmatic overrides** — `set()` calls made after `load()`.
+8. **Programmatic overrides** — `set()` calls made after `load()` is called.
 
-In the loaded configuration information, the `source()` method reports where the
-value that is currently being used came from:
+In the loaded configuration information, the `source()` method reports where
+the value that is currently being used came from, allowing you to know which of
+the precedence layers "won":
 
 ```js
 config.source('port');          // 'env:PORT'
@@ -229,8 +226,8 @@ not starting with a digit).
 | `validate` | function | Custom check. Returns `true`, or a message, or throws. See [Field validation](#field-validation). |
 
 When defining the schema, no two fields may share an `env`, `arg` or `short`
-name. Additionally, an `arg` cannot match another field's `short` (or the other
-way around); a collision is an error when the config is defined.
+name. Additionally, an `arg` cannot match another field's `short` (or vice
+versa). Such collisions are deemed errors.
 
 Type-specific options are refused for field types that they don't affect:
 `values` needs `enum`, `items` and `separator` need `array`, `protocols` needs
@@ -264,9 +261,9 @@ The validation should return `true` when the value is good, a message string to
 report, or throw an error whose message is reported. Any other return value is
 reported as `custom validation failed`.
 
-The validation output shows the whole field value, and an error with a `value`
-property does not change that. For a `sensitive: true` field, the message is
-always reported as `invalid value (value redacted)`.
+The validation output shows the whole field value, though for a `sensitive:
+true` field, the message is always reported as `invalid value (value redacted)`
+to avoid sensitive leaks.
 
 A field with no value is not checked, and a `null` value on a `nullable` field
 is not checked either. `get(path)` inside the validator resolves another field
@@ -277,8 +274,8 @@ and returns its typed value, the same as in a dynamic default.
 
 It is occasionally desirable to have a default value for a field that can not
 be known at the time the code is written. A programmatic default can be set by
-setting `default` to a function. This will only runif no other layer supplied a
-value. It receives two things:
+setting `default` to a function. This will only run if no other layer supplied
+a value. It receives two things:
 
 - `context` is the object passed to `load({ context })`. This is where runtime
   facts such as the install folder or the application version belong.
@@ -286,11 +283,12 @@ value. It receives two things:
   that field's own file, environment and command line overrides have been
   applied.
 
-During a dynamic default, `.env` values are not yet copied into `process.env`.
-Read them through fields and `get()` instead; see
-[Environment Variables and .env](#environment-variables-and-env).
+> ℹ️ **Info**
+> During a dynamic default, `.env` values are not yet copied into `process.env`.
+> Read them through fields and `get()` instead; see
+> [Environment Variables and .env](#environment-variables-and-env).
 
-This is what makes the derived paths cascade:
+This allows derived paths cascade:
 
 ```js
 defineConfig({
@@ -300,6 +298,7 @@ defineConfig({
     arg: 'config-dir',
     default: () => getOsConfigDir('my-app'),
   },
+
   storageFile: {
     type: 'string',
     default: ({ get }) => resolve(get('configDir'), 'storage.json'),
@@ -338,6 +337,7 @@ defineConfig({
     runtime: true,
     default: ({ context }) => context.configDir,
   },
+
   storageFile: {
     type: 'string',
     default: ({ get }) => resolve(get('configDir'), 'storage.json'),
@@ -347,12 +347,12 @@ defineConfig({
 
 ### Required and nullable
 
-A field is required when it is not `nullable` and one of these is true:
+A field is `required` when it is not `nullable` and one of these is true:
   - an explicit `required: true` is present in the field definition
   - no explicit `required` is given, and no static `default` is given either.
 
-A required field with no value will fail the validation. An explicit `required:
-false` allows the value to be absent. In such a case, `get()` returns
+A required field with no value will fail the validation. An explicit
+`required: false` allows the value to be absent. In such a case, `get()` returns
 `undefined` and `dump()` omits the key entirely.
 
 When using a dynamic `default`, there is not a value until it actually runs. If
@@ -363,8 +363,8 @@ A nullable field is never required and needs no layer to supply its value. Such
 fields resolve to `null`, even when it is also marked `required`.
 
 This is a deliberate design decision because an empty environment variable is a
-common way for a shell to unset something, and turning it into `null` says that
-clearly.
+common way for a shell to unset something, and turning it into `null` signals
+that clearly.
 
 ```js
 const config = defineConfig({
@@ -372,13 +372,13 @@ const config = defineConfig({
 });
 ```
 
-In this example, n empty `LOG_FILE` gives `null`; an absent `LOG_FILE` with no
+In this example, an empty `LOG_FILE` gives `null`; an absent `LOG_FILE` with no
 default also gives `null`, because the field is nullable.
 
 
 ## Field Types
 
-Agordisto ships with support for the following types out of the box. They are
+`Agordisto` ships with support for the following types out of the box. They are
 all automatically registered, so your schemas can use them directly.
 
 | Type | Runtime value | Notes |
@@ -409,14 +409,14 @@ In contrast values from a configuration file, a static default or `set()` are
 type-checked strictly: a JSON file that puts `"3000"` in an `integer` field
 fails, and so does a `true` written as a string.
 
-The only exceptions to this are the types where a string has one obvious
+The only exceptions to this are the types where a string has only one obvious
 meaning. For example, `url` parses a string, and `enum` accepts the string form
 of a number.
 
 
 ## Arrays of values
 
-Agordisto supports values that are arrays, and a frequent source of confusion is
+`Agordisto` supports values that are arrays, and a frequent source of confusion is
 how to populate them with values when they come fro the environment variable or
 the command line.
 
@@ -436,15 +436,16 @@ NUMS=[1,2,3]      # items: 'integer' gives [1, 2, 3]
 ```
 
 When processed, each item is whitespace trimmed. Any empty items are kept,
-including at the start and end of the list. A value that is empty or only spaces gives an empty array.
+including at the start and end of the list. A value that is empty or only
+spaces gives an empty array.
 
 The backslash character can be used to quote the separator if it needs to be a
-part of the item.
+part of the item. The escape quoting applies after `.env` parsing (if any).
 
-The escape quoting applies after `.env` parsing (if any). Agordisto uses NodeJS
-for this, and Node's parser handles `.env` quoting by removinf the quotes
-and turning `\n` inside a double-quoted value into a newline. It keeps `\\` as
-two backslashes, so they are still two when the list is split.
+`Agordisto` uses NodeJS for this, and Node's parser handles `.env` quoting by
+removing the quotes and turning `\n` inside a double-quoted value into a
+newline. It keeps `\\` as two backslashes, so they are still two when the list
+is split.
 
 Thus `TAGS="a\,b,c"` and `TAGS=a\,b,c` give the same text, which results in
 `['a,b', 'c']`.
@@ -462,19 +463,17 @@ type will trigger a schema violation at load time.
 
 ### Durations, networks and email
 
-
 #### Duration
 
-Duration values in Agordisto are presented as either positive numbers (in
+Duration values in `Agordisto` are presented as either positive numbers (in
 milliseconds) or strings with a specific suffix that denotes the unit, such as
 `'30s'`. Regardless of how the value is set, it is stored as a whole number of
-milliseconds.
+milliseconds internally.
 
-A duration string needs a unit on every part. `"30"` fails; write `"30s"`. The
-stored value is a whole number of milliseconds, and a fractional unit is
-rounded, so `"1.5h"` is `5400000`.
+A duration string needs a unit, so `"30"` fails; write `"30s"`. The stored
+value is a whole number of milliseconds, and fractionals units are rounded.
 
-The stored number can be up to `Number.MAX_SAFE_INTEGER`, which s roughly
+The stored number can be up to `Number.MAX_SAFE_INTEGER`, which is roughly
 285,000 years (hopefully enough duration for anyone). And of course, duration
 values can be range guarded.
 
@@ -496,24 +495,25 @@ formatDuration(0);        // '0ms'
 
 #### Network
 
-Agordisto allows values of type `ip`. These fields accept what the platform's
+`Agordisto` allows values of type `ip`. These fields accept what the platform's
 `isIP()` accepts, which is an IPv4 or IPv6 address.
 
 A `netmask` field is IPv4 only: it accepts a dotted quad, or a prefix length
-value like the number `24` or the text `24` or `/24`. Regardless of how this is
-given, it is always stores the dotted quad form.
+value like the number `24` or the text `'24'` or `'/24'`. Regardless of how
+this is given, it is always stores the dotted quad form.
 
 IPv6 does not have the notion of a dotted quad mask, so an IPv6 prefix is a
 plain number from 0 to 128; keep it in an `integer` field, or use `cidr` when
 it belongs with an address.
 
-A `cidr` field holds a network: an address and a prefix length. The text form is
-`172.16.1.0/24`, which becomes `{ address: '172.16.1.0', prefix: 24 }`.
+A `cidr` field holds a network object, which consists of an address and a
+prefix length. The text form is `172.16.1.0/24`, which becomes
+`{ address: '172.16.1.0', prefix: 24 }`.
 
-JSON inputs can write the object form if desired. IPv4 takes a prefix up to 32
-and IPv6 up to 128.
+JSON inputs can provide the object form if desired. IPv4 takes a prefix up to
+32 and IPv6 up to 128.
 
-The address does not have to be the network address, so `10.0.0.5/24` is a host
+The address doesn't have to be the network address, so `10.0.0.5/24` is a host
 address with its prefix. A text without the slash, an address that is not one,
 and a prefix that is too long are refused. Use `netmask` for a mask on its own.
 
@@ -530,10 +530,11 @@ may be required depending on your use case.
 
 ### Custom Type Definitions
 
-Custom types can be registered with the system toi allow for more custom
-validations. `registerType()` adds a type to the global registry, and the
-`types` option of `defineConfig()` adds or replaces one for a single config
-instance.
+Custom types can be registered with the system to allow for more custom
+validations. The `registerType()` function adds a type to the global type
+registry, which makes it usable by all schemas. You can also provide the
+`types` option of `defineConfig()` to add or replace a type just for a single
+config instance.
 
 > ℹ️ **Info**
 > Types must be registered before defining a schema that uses them.
