@@ -5,6 +5,13 @@
   import { SAMPLES } from './lib/examples.js';
   import { libraryVersion } from './lib/version.js';
   import {
+    detectPlatform,
+    PLATFORM_LABELS,
+    readPlatformChoice,
+    resolvePlatform,
+    writePlatformChoice,
+  } from './lib/platform.js';
+  import {
     activateExample,
     copyName,
     createItem,
@@ -51,6 +58,12 @@
 
   // Inputs live in one reactive object so bindings and effects see each change.
   let inputs = $state(restoreInputs(initial));
+
+  // The selected platform is an app setting, like the color scheme. Auto
+  // resolves from the browser and drives the shims and virtual file paths.
+  let platformChoice = $state(readPlatformChoice());
+  const detectedPlatform = detectPlatform();
+  const activePlatform = $derived(resolvePlatform(platformChoice));
 
   // The latest engine outcome, or the schema or worker error that replaced it.
   let result = $state(null);
@@ -109,6 +122,11 @@
     // Follow system changes while the scheme is automatic, and stop when this
     // effect reruns or unmounts.
     return watchScheme(current);
+  });
+
+  // Remember the platform choice for the next visit.
+  $effect(() => {
+    writePlatformChoice(platformChoice);
   });
 
   // Stop the worker when the app unmounts.
@@ -212,8 +230,10 @@
 
     // Show work in progress before taking the input snapshot.
     busy = true;
-    // Snapshot inputs before the engine client call for this run.
-    const currentInputs = collectInputs();
+
+    // Snapshot inputs with the concrete platform so the worker never needs to
+    // detect the browser platform itself.
+    const currentInputs = { ...collectInputs(), platform: activePlatform };
 
     try {
       const outcome = await getEngineClient().evaluate(currentInputs);
@@ -251,6 +271,9 @@
   // load once per key.
   $effect(() => {
     JSON.stringify(inputs);
+
+    // Read the platform choice so changing it reloads the inputs too.
+    void platformChoice;
 
     const revision = ++inputRevision;
     getEngineClient().setRevision(revision);
@@ -639,6 +662,23 @@
               <div class="tab-pane options-pane">
                 <wa-select
                   class="full-width"
+                  label="Platform"
+                  appearance="outlined"
+                  size="s"
+                  value={platformChoice}
+                  onchange={event => (platformChoice = event.currentTarget.value)}
+                >
+                  <wa-option value="auto">Auto ({PLATFORM_LABELS[detectedPlatform]})</wa-option>
+                  <wa-option value="win32">{PLATFORM_LABELS.win32}</wa-option>
+                  <wa-option value="linux">{PLATFORM_LABELS.linux}</wa-option>
+                  <wa-option value="darwin">{PLATFORM_LABELS.darwin}</wa-option>
+                </wa-select>
+                <p class="inline-hint">
+                  Simulated OS for virtual file paths, <code>resolve()</code> and
+                  <code>getOsConfigDir()</code>. Auto guesses from the browser.
+                </p>
+                <wa-select
+                  class="full-width"
                   label="Unknown keys"
                   appearance="outlined"
                   size="s"
@@ -682,6 +722,7 @@
                 defaults={result?.defaults ?? []}
                 registeredParsers={result?.parsers ?? []}
                 schemaReady={result !== null}
+                platform={activePlatform}
               />
             </wa-tab-panel>
             </wa-tab-group>

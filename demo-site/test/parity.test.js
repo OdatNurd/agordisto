@@ -431,3 +431,75 @@ aegis.test`getOsConfigDir works through the path shims`(() => {
 
 
 /******************************************************************************/
+
+
+aegis.test`Shims follow the selected platform`(() => {
+  const cases = [
+    {
+      platform: 'win32',
+      env: { APPDATA: 'D:\\Config', APP_DIR: 'D:\\override\\' },
+      cwd: 'C:\\app',
+      home: 'C:\\Users\\demo',
+      resolved: 'C:\\app\\config.json5',
+      absolute: 'C:\\x',
+      relative: 'relative\\x',
+      configDir: 'D:\\Config\\omphalos',
+      overrideDir: 'D:\\override',
+    },
+    {
+      platform: 'darwin',
+      env: { APP_DIR: '/override/' },
+      cwd: '/app',
+      home: '/Users/demo',
+      resolved: '/app/config.json5',
+      absolute: '/x',
+      relative: 'C:\\x',
+      configDir: '/Users/demo/Library/Application Support/omphalos',
+      overrideDir: '/override',
+    },
+    {
+      platform: 'linux',
+      env: { XDG_CONFIG_HOME: '/xdg', APP_DIR: '/override/' },
+      cwd: '/app',
+      home: '/home/demo',
+      resolved: '/app/config.json5',
+      absolute: '/x',
+      relative: 'C:\\x',
+      configDir: '/xdg/omphalos',
+      overrideDir: '/override',
+    },
+  ];
+
+  try {
+    for (const entry of cases) {
+      shims.setPlatform(entry.platform);
+      shims.setEnvironment(entry.env);
+
+      $.check`${entry.platform} shims use matching folders, paths and environment`(
+        $.eq(shims.browserProcess.platform, entry.platform),
+        $.eq(shims.browserProcess.cwd(), entry.cwd),
+        $.eq(shims.os.homedir(), entry.home),
+        $.eq(shims.path.resolve('config.json5'), entry.resolved),
+        $.eq(shims.path.isAbsolute(entry.absolute), true),
+        $.eq(shims.path.isAbsolute(entry.relative), false),
+        $.eq(browserGetOsConfigDir('omphalos'), entry.configDir),
+        $.eq(browserGetOsConfigDir('omphalos', { envVar: 'APP_DIR' }), entry.overrideDir)
+      );
+    }
+  }
+  finally {
+    // Restore the default simulated platform and empty environment.
+    shims.setPlatform('linux');
+    shims.setEnvironment({});
+  }
+
+  $.check`the platform reset returns the shims to Linux and an empty env`(
+    $.eq(shims.browserProcess.platform, 'linux'),
+    $.eq(shims.browserProcess.cwd(), '/app'),
+    $.eq(shims.os.homedir(), '/home/demo'),
+    $.eq(Object.keys(shims.browserProcess.env).length, 0)
+  );
+});
+
+
+/******************************************************************************/

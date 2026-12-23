@@ -114,15 +114,23 @@ async function evaluateInputs(request) {
   const inputs = request.inputs !== null && typeof request.inputs === 'object'
     ? request.inputs
     : {};
+
   // Keep the schema source separate from the options loadInputs() takes.
   const { schemaCode: code, ...loadOptions } = inputs;
-  // Build the virtual files schema code will see during loadEnv().
+
+  // Build the virtual files and environment schema code will see. The page
+  // resolves Auto before sending the request, so the platform is concrete.
   const { virtualFiles } = engine.virtualFilesFor(loadOptions);
+  const env = engine.rowsToEnv(loadOptions.envRows);
 
   // Evaluate the schema before making its Config active.
   let nextConfig;
   try {
-    nextConfig = engine.evaluateSchema(code, { files: virtualFiles });
+    nextConfig = engine.evaluateSchema(code, {
+      files: virtualFiles,
+      platform: loadOptions.platform,
+      env,
+    });
   }
   catch (error) {
     // A bad schema replaces the active Config with nothing.

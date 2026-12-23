@@ -436,7 +436,7 @@ function normalizeTail(value, allowAboveRoot) {
 
 
 /* Port of Node's win32.resolve. Relative paths resolve against the shared
- * browser process cwd, which is /app. */
+ * browser process cwd, which is C:\app when the Windows platform is active. */
 export function resolve(...paths) {
   // Track the device prefix, collected tail and whether the path is rooted.
   let resolvedDevice = '';

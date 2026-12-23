@@ -1,5 +1,6 @@
 <script>
   import { configFormatFor, FORMATS } from '../lib/config-formats.js';
+  import { platformPath } from '../lib/platform.js';
   import CodeEditor from './CodeEditor.svelte';
   import FieldRow from './FieldRow.svelte';
 
@@ -19,6 +20,7 @@
     defaults = [],
     registeredParsers = [],
     schemaReady = false,
+    platform = 'linux',
   } = $props();
 
   // The selected format supplies the editor language, file label, and parser
@@ -27,6 +29,11 @@
 
   const configLanguage = $derived(currentFormat.editorLanguage);
   const parserExtension = $derived(currentFormat.parserExtension ?? '');
+
+  // Show the virtual file paths for the selected simulated platform.
+  const virtualEnvPath = $derived(platformPath(platform, '.env'));
+  const virtualConfigPath = $derived(platformPath(platform, currentFormat.filename));
+
   // Warn when the config editor needs a parser the schema has not registered.
   const missingParser = $derived(
     schemaReady === true &&
@@ -34,6 +41,7 @@
     parserExtension !== '' &&
     registeredParsers.includes(parserExtension) === false
   );
+
   // Count preview tokens only when the preview has loaded.
   const cliCountText = $derived(
     cliPreview === null
@@ -253,7 +261,7 @@
       <div class="pane-body editor-pane">
         <div class="pane-head">
           <p class="panel-sub">
-            Virtual <code>/app/.env</code> file.
+            Virtual <code>{virtualEnvPath}</code> file.
           </p>
           <div class="switch-wrap">
             <wa-switch
@@ -279,7 +287,7 @@
       <div class="pane-body editor-pane">
         <div class="pane-head">
           <p class="panel-sub">
-            Virtual <code>/app/{currentFormat.filename}</code> file.
+            Virtual <code>{virtualConfigPath}</code> file.
           </p>
           <div class="switch-wrap">
             <wa-switch

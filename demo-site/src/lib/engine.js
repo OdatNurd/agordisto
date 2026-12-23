@@ -13,8 +13,10 @@ import { CONSOLE_HELPER_NAMES, SCHEMA_GLOBAL_NAMES } from './api-names.js';
 import { tokenizeArguments } from './arguments.js';
 import { configFilename, DEFAULT_LOAD_INPUTS } from './config-formats.js';
 import { formatReplValue } from './format.js';
+import { DEFAULT_PLATFORM, platformCwd, platformPath } from './platform.js';
 import { setFiles } from './shims/fs.js';
 import pathShim from './shims/path.js';
+import { browserProcess, setEnvironment, setPlatform } from './shims/process.js';
 
 
 /******************************************************************************/
@@ -120,9 +122,9 @@ function isPlainOptions(value) {
  * collect entries for this run and hand them to defineConfig as instance-scoped
  * options instead.
  *
- * loadEnv reads the virtual files of the current load with a fresh cwd and
- * environment, so it works on the first run and never touches a real
- * process. */
+ * loadEnv reads the virtual files of the current load with the simulated cwd
+ * and a copy of the simulated environment, so it works on the first run and
+ * never touches a real process. */
 function createSchemaGlobals() {
   const localTypes = {};
   const localParsers = {};
@@ -191,14 +193,19 @@ function createSchemaGlobals() {
     return config;
   }
 
-  // Give loadEnv() the virtual /app folder and an empty environment by default.
+  // Give loadEnv() the simulated folder and a copy of the simulated environment
+  // by default, so it reads the same files and rows as a load.
   const localLoadEnv = (files = '.env', options) => {
     // Invalid options pass through so loadEnv() raises its own type error.
     if (options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options) === true)) {
       return loadEnv(files, options);
     }
 
-    return loadEnv(files, { cwd: '/app', env: {}, ...(options ?? {}) });
+    return loadEnv(files, {
+      cwd: browserProcess.cwd(),
+      env: { ...browserProcess.env },
+      ...(options ?? {}),
+    });
   };
 
   const implementations = {
@@ -246,13 +253,20 @@ function errorText(error) {
 
 /* Evaluate the schema editor code. The code is a function body and has to
  * return the result of defineConfig().
+ *
  * When options.files is given, those virtual files are put in place first so a
  * schema can call loadEnv() during evaluation and see the same files the
- * following load will read. */
+ * following load will read. options.platform and options.env set the simulated
+ * platform and process environment before the schema runs. */
 export function evaluateSchema(code, options = {}) {
   if (typeof code !== 'string') {
     throw new SchemaError('Schema code must be text.');
   }
+
+  // Apply the simulated platform and environment before schema code runs;
+  // top-level getOsConfigDir() calls read them from the shims.
+  setPlatform(options.platform ?? DEFAULT_PLATFORM);
+  setEnvironment(options.env ?? {});
 
   // Stage virtual files so loadEnv() sees what the load will read.
   setFiles(options.files ?? {});
@@ -513,9 +527,10 @@ export function snapshotConfig(config, warnings = []) {
 
 /* Build the virtual files for one set of inputs. evaluateSchema() and
  * loadInputs() both use this so schema code calling loadEnv() sees the same
- * files as the load that follows. */
+ * files as the load that follows. The paths follow the selected platform. */
 export function virtualFilesFor(options = {}) {
   const {
+    platform = DEFAULT_PLATFORM,
     dotenvEnabled = DEFAULT_LOAD_INPUTS.dotenvEnabled,
     dotenvName = DEFAULT_LOAD_INPUTS.dotenvName,
     dotenvContent = DEFAULT_LOAD_INPUTS.dotenvContent,
@@ -525,19 +540,19 @@ export function virtualFilesFor(options = {}) {
   } = options;
 
   const filename = configFilename(configFormat);
-  const cwd = '/app';
+  const cwd = platformCwd(platform);
   const virtualFiles = {};
   const files = [];
 
-  // Put the config file in /app only when the config panel is enabled.
+  // Put the config file in the virtual working folder when its panel is on.
   if (configEnabled === true) {
     files.push(filename);
-    virtualFiles[`${cwd}/${filename}`] = String(configContent ?? '');
+    virtualFiles[platformPath(platform, filename)] = String(configContent ?? '');
   }
 
   // Dotenv is found by name at load time, so it is not in the file list.
   if (dotenvEnabled === true) {
-    virtualFiles[`${cwd}/${dotenvName}`] = String(dotenvContent ?? '');
+    virtualFiles[platformPath(platform, dotenvName)] = String(dotenvContent ?? '');
   }
 
   return { cwd, files, virtualFiles };
@@ -583,6 +598,12 @@ export function loadInputs(options = {}) {
 
   const warnings = [];
   let tokens = [];
+  const env = rowsToEnv(envRows);
+
+  // Apply the simulated platform and environment before the parse and load;
+  // dynamic defaults call getOsConfigDir() and resolve() through the shims.
+  setPlatform(options.platform ?? DEFAULT_PLATFORM);
+  setEnvironment(env);
 
   if (parseCli === true) {
     // Parse CLI text before loading so an argv error keeps its error shape.
@@ -614,7 +635,7 @@ export function loadInputs(options = {}) {
     cwd,
     files,
     envFiles: dotenvEnabled === true ? dotenvName : false,
-    env: rowsToEnv(envRows),
+    env,
     argv: tokens,
     values,
     context,
@@ -947,7 +968,8 @@ function statementExpressionBodies(code) {
 
 /* Evaluate one console expression against the current Config. A plain value or
  * call is wrapped in return (...); statements fall back to a function body so a
- * trailing comment and multiple lines both work. */
+ * trailing comment and multiple lines both work. The simulated platform and
+ * process environment come from the last schema or load call. */
 export function evaluateExpression(expression, config) {
   const source = typeof expression === 'string' ? expression.trim() : '';
   if (source === '') {

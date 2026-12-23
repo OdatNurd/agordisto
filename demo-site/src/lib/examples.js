@@ -338,17 +338,14 @@ const CUSTOM_TYPE_CONFIG_TEXT = `// JSON5 supports comments, unquoted keys and t
 
 
 // The schema code for the dynamic paths example. Dynamic defaults call
-// getOsConfigDir() to root paths in the OS config folder and get() to build
-// child folders, files and a URL from other fields.
-const DYNAMIC_PATHS_SCHEMA_CODE = `// Get the name of a file or path that is under a given root path.
-const under = (root, ...parts) => {
-  let end = root.length;
-  while (end > 1 && root[end - 1] === '/') {
-    end -= 1;
-  }
-  const base = end === 1 ? '' : root.slice(0, end);
-  return [base, ...parts].join('/');
-};
+// getOsConfigDir() to root paths in the OS config folder and resolve() to
+// build platform-correct child folders, files and a URL from other fields.
+const DYNAMIC_PATHS_SCHEMA_CODE = `// Windows default folders start with a drive letter; POSIX folders start with
+// a slash. Resolving against another root proves a path is not relative.
+const windowsPaths = getOsConfigDir('agordisto-demo').startsWith('/') === false;
+const otherRoot = windowsPaths === true ? 'D:\\\\' : '/';
+// True when a path is a complete absolute folder on the simulated platform.
+const isAbsolutePath = value => value !== '' && resolve(value) === resolve(otherRoot, value);
 
 return defineConfig({
   app: {
@@ -366,24 +363,24 @@ return defineConfig({
       env: 'APP_CONFIG_DIR',
       arg: 'config-dir',
       default: () => getOsConfigDir('agordisto-demo'),
-      validate: value => value.startsWith('/') ? true : 'expected an absolute folder path such as /srv/agordisto',
+      validate: value => isAbsolutePath(value) ? true : 'expected a complete absolute folder path',
       doc: 'Root folder from getOsConfigDir(). Override it and the child paths follow.',
     },
     cacheDir: {
       type: 'string',
-      default: ({ get }) => under(get('paths.configDir'), 'cache'),
+      default: ({ get }) => resolve(get('paths.configDir'), 'cache'),
       doc: 'Folder built from the config folder.',
     },
     logFile: {
       type: 'string',
-      default: ({ get }) => under(get('paths.configDir'), 'logs', 'app.log'),
+      default: ({ get }) => resolve(get('paths.configDir'), 'logs', 'app.log'),
       doc: 'File built from the config folder.',
     },
     storageFile: {
       type: 'string',
       default: ({ get }) => {
         const name = get('app.name').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-        return under(get('paths.cacheDir'), 'data', (name || 'app') + '.json');
+        return resolve(get('paths.cacheDir'), 'data', (name || 'app') + '.json');
       },
       doc: 'File built from the cache folder and the app name.',
     },
@@ -418,8 +415,9 @@ return defineConfig({
 
 
 // The .env file for the dynamic paths example.
-const DYNAMIC_PATHS_DOTENV = `# Add APP_CONFIG_DIR=/srv/agordisto-demo here or in the environment panel,
-# or pass --config-dir /srv/agordisto-demo, to see the paths change.
+const DYNAMIC_PATHS_DOTENV = `# Set APP_CONFIG_DIR to an absolute folder path to see the paths change.
+# Use /srv/agordisto-demo on Linux or macOS, or C:\\srv\\agordisto-demo on
+# Windows. Set it here, in the environment panel, or pass --config-dir.
 `;
 
 

@@ -40,6 +40,7 @@ const apiNamesFile = normalizeId(path.join(here, 'src/lib/api-names.js'));
 const argumentsFile = normalizeId(path.join(here, 'src/lib/arguments.js'));
 const configFormatsFile = normalizeId(path.join(here, 'src/lib/config-formats.js'));
 const formatFile = normalizeId(path.join(here, 'src/lib/format.js'));
+const platformFile = normalizeId(path.join(here, 'src/lib/platform.js'));
 const envSyntaxFile = normalizeId(path.join(repositoryRoot, 'lib/env-syntax.js'));
 const inspectShimFile = normalizeId(path.join(here, 'src/lib/shims/inspect.js'));
 
@@ -51,6 +52,7 @@ const sharedFiles = new Set([
   argumentsFile,
   configFormatsFile,
   formatFile,
+  platformFile,
   envSyntaxFile,
   inspectShimFile,
 ]);

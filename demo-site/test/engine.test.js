@@ -7,6 +7,10 @@ import {
   loadInputs,
   snapshotConfig,
   evaluateExpression,
+  virtualFilesFor,
+  rowsToEnv,
+  detectPlatform,
+  resolvePlatform,
   SchemaError,
   WORKSPACE_STORAGE_KEY,
   restoreInputs,
@@ -44,6 +48,7 @@ const TEST_SCHEMA = `return defineConfig({
  * unless the test asks for them. */
 const testInputs = (config, overrides = {}) => ({
   config,
+  platform: 'linux',
   envRows: [],
   dotenvEnabled: false,
   dotenvContent: '',
@@ -269,6 +274,205 @@ aegis.test`resolve builds paths in schemas and the console`(() => {
     $.eq(direct.value, '/srv/app.json'),
     $.eq(absolute.value, '/other/app.json')
   );
+});
+
+
+/******************************************************************************/
+
+
+aegis.test`Platform detection resolves Auto and overrides`(() => {
+  $.check`user-agent client hints win when present`(
+    $.eq(detectPlatform({ userAgentData: { platform: 'Windows' } }), 'win32'),
+    $.eq(detectPlatform({ userAgentData: { platform: 'macOS' } }), 'darwin'),
+    $.eq(detectPlatform({ userAgentData: { platform: 'Linux' } }), 'linux'),
+    $.eq(detectPlatform({ userAgentData: { platform: 'Chrome OS' } }), 'linux'),
+    $.eq(detectPlatform({ userAgentData: { platform: 'Android' } }), 'linux')
+  );
+
+  $.check`platform names and user-agent text are fallbacks`(
+    $.eq(detectPlatform({ platform: 'Win32' }), 'win32'),
+    $.eq(detectPlatform({ platform: 'MacIntel' }), 'darwin'),
+    $.eq(detectPlatform({ platform: 'Linux x86_64' }), 'linux'),
+    $.eq(detectPlatform({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }), 'win32'),
+    $.eq(detectPlatform({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }), 'darwin'),
+    $.eq(detectPlatform({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' }), 'linux'),
+    $.eq(detectPlatform({}), 'linux'),
+    $.eq(detectPlatform(null), 'linux')
+  );
+
+  $.check`a concrete choice beats browser detection`(
+    $.eq(resolvePlatform('auto', { platform: 'MacIntel' }), 'darwin'),
+    $.eq(resolvePlatform('win32', { platform: 'MacIntel' }), 'win32'),
+    $.eq(resolvePlatform('linux', { platform: 'Win32' }), 'linux'),
+    $.eq(resolvePlatform('darwin', { platform: 'Win32' }), 'darwin')
+  );
+});
+
+
+/******************************************************************************/
+
+
+aegis.test`Platform selection drives virtual files, resolve and getOsConfigDir`(() => {
+  const schema = `const configDir = getOsConfigDir('my-app');
+return defineConfig({
+  configDir: { type: 'string', default: configDir },
+  storageFile: { type: 'string', default: () => resolve(configDir, 'storage.json') },
+  nested: { type: 'string', default: () => resolve('config', 'app.json') },
+});`;
+  const cases = [
+    { platform: 'linux', cwd: '/app', root: '/home/demo/.config/my-app', nested: '/app/config/app.json', files: ['/app/config.json5', '/app/.env'] },
+    { platform: 'darwin', cwd: '/app', root: '/Users/demo/Library/Application Support/my-app', nested: '/app/config/app.json', files: ['/app/config.json5', '/app/.env'] },
+    { platform: 'win32', cwd: 'C:\\app', root: 'C:\\Users\\demo\\AppData\\Roaming\\my-app', nested: 'C:\\app\\config\\app.json', files: ['C:\\app\\config.json5', 'C:\\app\\.env'] },
+  ];
+
+  for (const entry of cases) {
+    const config = evaluateSchema(schema, { platform: entry.platform });
+    const result = loadInputs(testInputs(config, { platform: entry.platform }));
+    const separator = entry.platform === 'win32' ? '\\' : '/';
+    const storage = `${entry.root}${separator}storage.json`;
+    const built = virtualFilesFor({
+      platform: entry.platform,
+      configEnabled: true,
+      configFormat: 'json5',
+      configContent: '{}',
+      dotenvEnabled: true,
+      dotenvName: '.env',
+      dotenvContent: 'A=1',
+    });
+
+    $.check`${entry.platform} builds paths and virtual files with the right shims`(
+      $.eq(result.ok, true, result.error?.message),
+      $.eq(fieldOf(result, 'configDir').value, entry.root),
+      $.eq(fieldOf(result, 'storageFile').value, storage),
+      $.eq(fieldOf(result, 'nested').value, entry.nested),
+      $.eq(evaluateExpression("resolve('config', 'app.json')", config).value, entry.nested),
+      $.eq(built.cwd, entry.cwd),
+      $.deepEquals(Object.keys(built.virtualFiles).sort(), entry.files.slice().sort())
+    );
+  }
+});
+
+
+/******************************************************************************/
+
+
+aegis.test`Environment rows feed getOsConfigDir envVar`(() => {
+  const schema = `const fromSchema = getOsConfigDir('app-name', { envVar: 'SOME_VAR' });
+return defineConfig({
+  fromSchema: { type: 'string', default: fromSchema },
+  fromDefault: { type: 'string', default: () => getOsConfigDir('app-name', { envVar: 'SOME_VAR' }) },
+});`;
+  const cases = [
+    { platform: 'linux', value: '/override/', expected: '/override' },
+    { platform: 'darwin', value: '/override/', expected: '/override' },
+    { platform: 'win32', value: 'C:\\override\\', expected: 'C:\\override' },
+  ];
+
+  for (const entry of cases) {
+    const envRows = [{ name: 'SOME_VAR', value: entry.value }];
+    const env = rowsToEnv(envRows);
+    const config = evaluateSchema(schema, { platform: entry.platform, env });
+    const result = loadInputs(testInputs(config, { platform: entry.platform, envRows }));
+
+    $.check`${entry.platform} envVar from the environment rows takes effect`(
+      $.eq(result.ok, true, result.error?.message),
+      $.eq(fieldOf(result, 'fromSchema').value, entry.expected),
+      $.eq(fieldOf(result, 'fromDefault').value, entry.expected),
+      $.eq(evaluateExpression("getOsConfigDir('app-name', { envVar: 'SOME_VAR' })", config).value, entry.expected)
+    );
+  }
+
+  const schemaDefault = `return defineConfig({
+  configDir: { type: 'string', default: () => getOsConfigDir('app-name', { envVar: 'SOME_VAR' }) },
+  xdgDir: { type: 'string', default: () => getOsConfigDir('app-name') },
+});`;
+  const config = evaluateSchema(schemaDefault, { platform: 'linux', env: {} });
+  const result = loadInputs(testInputs(config, {
+    platform: 'linux',
+    envRows: [
+      { name: 'SOME_VAR', value: '/override/' },
+      { name: 'XDG_CONFIG_HOME', value: '/xdg' },
+    ],
+  }));
+
+  $.check`dynamic defaults see the environment rows too`(
+    $.eq(result.ok, true, result.error?.message),
+    $.eq(fieldOf(result, 'configDir').value, '/override'),
+    $.eq(fieldOf(result, 'xdgDir').value, '/xdg/app-name')
+  );
+});
+
+
+/******************************************************************************/
+
+
+aegis.test`Dynamic Paths example works on every platform`(() => {
+  const dynamic = sampleInputs('dynamicPaths');
+  const cases = [
+    { platform: 'linux', root: '/home/demo/.config/agordisto-demo' },
+    { platform: 'darwin', root: '/Users/demo/Library/Application Support/agordisto-demo' },
+    { platform: 'win32', root: 'C:\\Users\\demo\\AppData\\Roaming\\agordisto-demo' },
+  ];
+
+  for (const entry of cases) {
+    const config = evaluateSchema(dynamic.schemaCode, { platform: entry.platform });
+    const result = loadInputs(testInputs(config, { ...dynamic, platform: entry.platform }));
+    const separator = entry.platform === 'win32' ? '\\' : '/';
+
+    $.check`${entry.platform} derives every path with resolve()`(
+      $.eq(result.ok, true, result.error?.message),
+      $.eq(fieldOf(result, 'paths.configDir').value, entry.root),
+      $.eq(fieldOf(result, 'paths.cacheDir').value, `${entry.root}${separator}cache`),
+      $.eq(fieldOf(result, 'paths.logFile').value, `${entry.root}${separator}logs${separator}app.log`),
+      $.eq(
+        fieldOf(result, 'paths.storageFile').value,
+        `${entry.root}${separator}cache${separator}data${separator}dynamic-paths-demo.json`
+      )
+    );
+  }
+
+  const linuxConfig = evaluateSchema(dynamic.schemaCode, { platform: 'linux' });
+  const overridden = loadInputs(testInputs(linuxConfig, {
+    ...dynamic,
+    platform: 'linux',
+    envRows: [...dynamic.envRows, { name: 'APP_CONFIG_DIR', value: '/override/' }],
+  }));
+
+  $.check`a POSIX override with a trailing slash is accepted`(
+    $.eq(overridden.ok, true, overridden.error?.message),
+    $.eq(fieldOf(overridden, 'paths.configDir').value, '/override/'),
+    $.eq(fieldOf(overridden, 'paths.cacheDir').value, '/override/cache'),
+    $.eq(fieldOf(overridden, 'paths.storageFile').value, '/override/cache/data/dynamic-paths-demo.json')
+  );
+
+  const windowsConfig = evaluateSchema(dynamic.schemaCode, { platform: 'win32' });
+  const windowsOverride = loadInputs(testInputs(windowsConfig, {
+    ...dynamic,
+    platform: 'win32',
+    envRows: [...dynamic.envRows, { name: 'APP_CONFIG_DIR', value: 'D:/Paths/App/' }],
+  }));
+
+  $.check`a Windows override with forward slashes is accepted`(
+    $.eq(windowsOverride.ok, true, windowsOverride.error?.message),
+    $.eq(fieldOf(windowsOverride, 'paths.configDir').value, 'D:/Paths/App/'),
+    $.eq(fieldOf(windowsOverride, 'paths.cacheDir').value, 'D:\\Paths\\App\\cache')
+  );
+
+  for (const platform of ['linux', 'win32']) {
+    const bad = loadInputs(testInputs(evaluateSchema(dynamic.schemaCode, { platform }), {
+      ...dynamic,
+      platform,
+      envRows: [{ name: 'APP_CONFIG_DIR', value: 'relative/path' }],
+    }));
+
+    $.check`${platform} rejects a relative configDir and names it`(
+      $.eq(bad.ok, false),
+      $.eq(
+        bad.error.errors.some(entry => entry.path === 'paths.configDir' && entry.code === 'invalid'),
+        true
+      )
+    );
+  }
 });
 
 
